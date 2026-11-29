@@ -780,6 +780,37 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; -
 .gate-admin .field { text-align: left; }
 .gate-teacher { opacity: .97; }
 
+/* ===== แก้ responsive / กันเนื้อหาล้นขอบขวา ===== */
+html, body { max-width: 100%; overflow-x: hidden; }
+*, *::before, *::after { box-sizing: border-box; }
+.teacher-shell { width: 100%; box-sizing: border-box; }
+/* ทุกคอลัมน์ในกริดต้อง min-width:0 ไม่งั้นตาราง/แถบนำทางกว้างจะดันกริดล้น */
+.teacher-shell > * { min-width: 0; }
+.content { min-width: 0; }
+.panel { min-width: 0; }
+.sidebar { min-width: 0; }
+.side-nav { max-width: 100%; }
+.table-wrap { max-width: 100%; }
+.card { overflow-wrap: anywhere; }
+img, video, canvas, svg { max-width: 100%; height: auto; }
+/* แถบเครื่องมือ/ปุ่มให้ตัดบรรทัดเมื่อแคบ */
+.cloud-bar, .btn-row, .online-status { flex-wrap: wrap; }
+.cloud-bar { gap: 8px; }
+input, select, textarea { max-width: 100%; }
+
+/* จอแท็บเล็ต/มือถือ: บีบ padding + ปรับหัวเรื่อง */
+@media (max-width: 760px) {
+  .teacher-shell { padding: 16px 14px 72px; gap: 16px; }
+  .panel-head h2 { font-size: 1.25rem; }
+  .card { padding: 16px; }
+  .over-grid { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 480px) {
+  .over-grid, .stats { grid-template-columns: 1fr 1fr; }
+  .grid-3 { grid-template-columns: 1fr; }
+  .topbar, header .wrap { padding-left: 12px; padding-right: 12px; }
+}
+
 </style>
   </head>
 <body>
@@ -4535,6 +4566,8 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     checkStudentEmail: function (email) {
       return { validDomain: DB.isValidStudentEmail(email), exists: !!DB.getStudentByEmail(email), domain: DB.studentEmailDomain() };
     },
+    // ตั้งบัญชีนักเรียนจากข้อมูลที่ได้จากออนไลน์ (ใช้โหมด Google Sheet)
+    setStudent: function (account) { student = account; writeSession(CKEY, student); return account; },
     logoutStudent: function () { student = null; writeSession(CKEY, null); }
   };
 
@@ -4835,8 +4868,12 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
   var state = {
     student: {}, sessionId: '', examType: '', subject: '', mode: 'practice',
     questions: [], answers: {},
-    openMap: {}, startTime: 0, totalSec: 0, timer: null, result: null
+    openMap: {}, startTime: 0, totalSec: 0, timer: null, result: null,
+    online: false, ticket: ''
   };
+
+  // โหมดออนไลน์สำหรับนักเรียน: ตั้งค่า Web App URL + App Token แล้ว (ไม่ต้องล็อกอิน Google)
+  function onlineOn() { try { var c = global.API && API.getConfig(); return !!(c && c.url && c.appToken && c.enabled); } catch (e) { return false; } }
 
   // ---- เปิดหน้านักเรียน (รับโหมดที่เลือกจากหน้าแรกได้) -----------------------
   function open(mode) {
@@ -4886,6 +4923,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
   // ปุ่มเดียวจบ: อีเมลที่มีอยู่แล้ว → เข้าใช้ทันที · อีเมลใหม่ → เผยช่องกรอกข้อมูลเพื่อสมัคร
   function submitAuth() {
     var email = val('saEmail');
+    if (onlineOn()) return submitAuthOnline(email);
     var chk = Auth.checkStudentEmail(email);
     if (!chk.validDomain) { UI.toast('ต้องใช้อีเมล @' + chk.domain + ' เท่านั้น', 'err'); return; }
     if (chk.exists) {
@@ -4905,6 +4943,25 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     if (!r.ok) { UI.toast(r.message, 'err'); return; }
     UI.toast('สมัครและเข้าใช้งานแล้ว'); openPick();
   }
+  // เข้าใช้งานนักเรียนผ่านออนไลน์ (Google Sheet) — ล็อกอินด้วยอีเมล, สมัครครั้งแรกถ้ายังไม่มี
+  function submitAuthOnline(email) {
+    var box = qs('#saNew'), needReg = box && !box.classList.contains('hidden');
+    if (needReg) {
+      API.studentRegister({ email: email, name: val('saName'), number: val('saNumber'), grade: val('saGrade'), room: val('saRoom') })
+        .then(function (r) { if (!r.ok) { UI.toast(r.error || 'สมัครไม่สำเร็จ', 'err'); return; } Auth.setStudent(r.account); UI.toast('สมัครและเข้าใช้งานแล้ว'); openPick(); })
+        .catch(function (e) { UI.toast('เชื่อมต่อไม่ได้: ' + e.message, 'err'); });
+      return;
+    }
+    API.studentLogin(email).then(function (r) {
+      if (r.ok) { Auth.setStudent(r.account); UI.toast('ยินดีต้อนรับ ' + r.account.name); openPick(); return; }
+      if (r.notFound) {
+        if (box) box.classList.remove('hidden');
+        var btn = qs('#saBtn'); if (btn) btn.textContent = 'สมัครและเริ่มทำข้อสอบ';
+        UI.toast('อีเมลนี้ยังไม่เคยใช้ กรอกชื่อและชั้นเพื่อสมัคร');
+      } else UI.toast(r.error || 'เข้าสู่ระบบไม่สำเร็จ', 'err');
+    }).catch(function (e) { UI.toast('เชื่อมต่อไม่ได้: ' + e.message, 'err'); });
+  }
+
   // คงไว้เผื่อการเรียกเดิม
   function authTab() { openAuth(); }
   function login() { submitAuth(); }
@@ -5025,6 +5082,16 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     code = (code || val('stJoinCode') || '').trim();
     if (!code) { UI.toast('กรุณากรอกรหัสเข้าห้องสอบ', 'err'); return; }
     if (!Auth.isStudent()) { state.pendingJoin = code; openAuth(); return; }
+    // โหมดออนไลน์: ดึงข้อสอบจาก Google Sheet (เข้าได้จากทุกเครื่อง, เฉลยอยู่ที่เซิร์ฟเวอร์)
+    if (onlineOn()) {
+      var a0 = Auth.student() || {};
+      UI.toast('กำลังโหลดข้อสอบ...');
+      API.getOpenExam(code.toUpperCase(), a0.studentUserId).then(function (r) {
+        if (!r.ok) { UI.toast(r.error || 'เข้าห้องสอบไม่ได้', 'err'); return; }
+        beginSessionOnline(r.session, r.questions, r.ticket);
+      }).catch(function (e) { UI.toast('เชื่อมต่อไม่ได้: ' + e.message, 'err'); });
+      return;
+    }
     var s = DB.getSessionByCode(code);
     if (!s) { UI.toast('ไม่พบห้องสอบรหัสนี้', 'err'); return; }
     if (s.status !== 'เปิดสอบ') {
@@ -5035,7 +5102,23 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
   }
 
   // แกนกลางเริ่มทำข้อสอบจากออบเจกต์รอบสอบ
+  // เริ่มทำข้อสอบจากออนไลน์ (ข้อสอบมาจากเซิร์ฟเวอร์แล้ว ไม่มีเฉลยในเครื่อง)
+  function beginSessionOnline(s, questions, ticket) {
+    var a = Auth.student() || {};
+    if (!questions || !questions.length) { UI.toast('ยังไม่มีข้อสอบในห้องนี้', 'err'); return; }
+    state.student = { name: a.name, number: a.number, grade: a.grade, class: a.grade, room: a.room, studentUserId: a.studentUserId, email: a.email || '' };
+    state.online = true; state.ticket = ticket;
+    state.sessionId = s.id; state.examType = s.examType; state.subject = s.subject || ''; state.mode = s.mode;
+    state.questions = questions.map(function (q) { return { id: q.id, question: q.question, choices: q.choices, topic: q.topic, imageUrl: q.imageUrl }; });
+    state.answers = {};
+    renderQuestions(); updateAnswered(); guardExam(true);
+    var totalSec = Number(s.durationMinutes) > 0 ? s.durationMinutes * 60 : state.questions.length * 60;
+    startTimer(totalSec);
+    setStep(2); App.show('screen-exam');
+  }
+
   function beginSession(s) {
+    state.online = false; state.ticket = '';
     var a = Auth.student();
     var stu = { name: a.name, number: a.number, grade: a.grade, class: a.grade, room: a.room, studentUserId: a.studentUserId, email: a.email || '' };
     if (!DB.canAttempt(s.id, stu)) { UI.toast('คุณได้ทำรอบสอบนี้ไปแล้ว (อนุญาตครั้งเดียวต่อคน)', 'err'); return; }
@@ -5135,6 +5218,18 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     stopTimer();
     guardExam(false);
     var timeUsed = Math.floor((Date.now() - state.startTime) / 1000);
+    // โหมดออนไลน์: ส่งคำตอบให้เซิร์ฟเวอร์ตรวจ (เฉลยไม่เคยออกจากเซิร์ฟเวอร์)
+    if (state.online) {
+      UI.toast('กำลังส่งคำตอบ...');
+      API.submitExam({ ticket: state.ticket, studentUserId: state.student.studentUserId, student: state.student, answers: state.answers, timeUsedSec: timeUsed })
+        .then(function (r) {
+          if (!r.ok) { UI.toast(r.error || 'ส่งคำตอบไม่สำเร็จ', 'err'); guardExam(true); return; }
+          var res = r.result;
+          state.result = { score: res.score, total: res.total, percent: res.percent, passed: res.passed, details: res.details, questions: state.questions, answers: state.answers };
+          showResult(state.result);
+        }).catch(function (e) { UI.toast('ส่งไม่สำเร็จ: ' + e.message, 'err'); guardExam(true); });
+      return;
+    }
     state.result = DB.submitExam({
       student: state.student, examType: state.examType, sessionId: state.sessionId,
       questions: state.questions, answers: state.answers, timeUsedSec: timeUsed
@@ -5568,8 +5663,9 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     var grades = (cfg.grades || []).slice();
     qs('#panel-questions').innerHTML =
       head('คลังข้อสอบ', 'เพิ่ม แก้ไข ลบ และนำเข้าข้อสอบจากไฟล์ CSV') +
-      '<div class="cloud-bar"><span>☁️ ใช้ข้อสอบร่วมกันหลายเครื่องด้วย Google Sheet</span>' +
-        '<button class="btn btn-ghost btn-sm" onclick="Teacher.showPanel(\'settings\')">สร้าง/เชื่อม Google Sheet</button></div>' +
+      '<div class="cloud-bar"><span id="cloudStatus">☁️ ใช้ข้อสอบร่วมกันหลายเครื่องด้วย Google Sheet</span>' +
+        '<button class="btn btn-ghost btn-sm" onclick="Teacher.toggleOnlineBox()" id="cloudToggle">เชื่อม Google Sheet</button></div>' +
+      '<div id="qOnlineBox" class="hidden" style="margin-bottom:14px"></div>' +
       // นำเข้า
       '<div class="card"><h2 style="font-size:1.15rem">นำเข้าจากไฟล์ CSV</h2>' +
         '<p class="card-lead">ดาวน์โหลดแม่แบบ กรอกใน Excel/Google ชีต แล้ว <b>บันทึกเป็น .csv</b> ก่อนนำเข้า (เปิด/บันทึก .csv ได้ทั้ง Excel และ Numbers)<br>คอลัมน์ <b>Category</b> = ประเภทข้อสอบ: <code>พัฒนาคะแนน</code> / <code>ข้อสอบจำลอง</code> / <code>ทั้งสองแบบ</code> (เว้นว่าง = ทั้งสองแบบ) เพื่อแยกคลังเวลาสร้างชุดสอบ</p>' +
@@ -5635,6 +5731,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
         '<td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="Teacher.editQuestion(' + jsAttr(q.id) + ')">แก้ไข</button> ' +
         '<button class="btn btn-danger btn-sm" onclick="Teacher.deleteQuestion(' + jsAttr(q.id) + ')">ลบ</button></td></tr>';
     }).join('') : emptyRow(11, 'ไม่พบข้อสอบ');
+    updateCloudStatus();
   }
   function saveQuestion() {
     var choices = ['qC1', 'qC2', 'qC3', 'qC4', 'qC5'].map(function (i) { return val(i); }).filter(function (c) { return c; });
@@ -5816,7 +5913,11 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
   function selectedYears() { return qsa('#sesYears .syear:checked').map(function (c) { return c.value; }); }
   function selectedSems() { return qsa('#sesSems .ssem:checked').map(function (c) { return c.value; }); }
 
-  function examLink(code) { return location.href.split('#')[0] + '#join=' + code; }
+  function examLink(code) {
+    var link = location.href.split('#')[0] + '#join=' + code;
+    try { if (window.API) { var c = API.getConfig(); if (c.url && c.appToken && c.enabled) link += '&cfg=' + btoa(encodeURIComponent(JSON.stringify({ u: c.url, t: c.appToken }))); } } catch (e) {}
+    return link;
+  }
   // ส่งสตริงเข้า onclick="..." ได้อย่างปลอดภัย (JSON ครอบด้วย " แล้ว esc แปลงเป็น &quot;)
   function jsAttr(v) { return esc(JSON.stringify(v == null ? '' : v)); }
 
@@ -6015,10 +6116,10 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
         '</div>' +
         '<button class="btn btn-primary" style="margin-top:12px" onclick="Teacher.saveCustomize()">บันทึกการปรับแต่ง</button>' +
       '</div>' +
-      onlineCard();
+      '<div class="card"><h2 style="font-size:1.15rem">☁️ ฐานข้อมูลออนไลน์</h2><p class="card-lead">ตั้งค่าและเชื่อมต่อ Google Sheet ได้ที่หน้า <b>คลังข้อสอบ</b> (ครูแต่ละคนเชื่อมบัญชี Google ของตนเองได้)</p>' +
+        '<button class="btn btn-ghost btn-sm" onclick="Teacher.showPanel(\'questions\')">ไปหน้าคลังข้อสอบ</button></div>';
     set('cfgSem', String(c.semester));
     renderAreaMap();
-    renderOnlineStatus();
   }
   // จับคู่ วิชา → กลุ่มสาระ
   function renderAreaMap() {
@@ -6083,7 +6184,27 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
         '<button class="btn btn-ghost btn-sm" onclick="Teacher.onlinePushAll()">อัปโหลดข้อมูลในเครื่องขึ้นชีต</button>' +
       '</div></div>';
   }
+  // เปิด/ปิดกล่องเชื่อม Google Sheet ในหน้าคลังข้อสอบ (ครูแต่ละคนเชื่อมเองได้)
+  function toggleOnlineBox() {
+    var box = qs('#qOnlineBox'); if (!box) return;
+    if (box.classList.contains('hidden')) {
+      box.innerHTML = onlineCard();
+      box.classList.remove('hidden');
+      renderOnlineStatus();
+      // เตรียมปุ่ม Google ถ้ามี Client ID แล้ว
+      try { var c = API.getConfig(); if (c.clientId && window.Google) Google.init(c.clientId).catch(function () {}); } catch (e) {}
+      var t = qs('#cloudToggle'); if (t) t.textContent = 'ซ่อน';
+    } else { box.classList.add('hidden'); box.innerHTML = ''; var t2 = qs('#cloudToggle'); if (t2) t2.textContent = 'เชื่อม Google Sheet'; }
+  }
+  function updateCloudStatus() {
+    var el = qs('#cloudStatus'); if (!el || !window.Online) return;
+    var s = Online.status();
+    el.textContent = s.active ? '☁️ เชื่อมต่อแล้ว · ' + s.email + ' (ใช้ข้อสอบร่วมกันหลายเครื่อง)'
+      : s.configured ? '☁️ ตั้งค่าแล้ว — กด “เชื่อม Google Sheet” เพื่อลงชื่อเข้าใช้'
+      : '☁️ ใช้ข้อสอบร่วมกันหลายเครื่องด้วย Google Sheet';
+  }
   function renderOnlineStatus() {
+    updateCloudStatus();
     var el = qs('#onlineStatus'); if (!el || !window.Online) return;
     var s = Online.status();
     var dot = s.active ? 'ok' : s.configured ? 'warn' : 'off';
@@ -6498,7 +6619,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     shareSession: shareSession, copyLink: copyLink, copyAllOpenLinks: copyAllOpenLinks, liveTick: liveTick,
     resetSession: resetSession, syncChips: syncChips, setSesMode: setSesMode, refreshTopics: refreshTopics,
     saveSettings: saveSettings, saveCustomize: saveCustomize, resetBrandColor: resetBrandColor, renderAreaMap: renderAreaMap, changePassword: changePassword, backup: backup, restore: restore, resetAll: resetAll,
-    onlineSaveConfig: onlineSaveConfig, onlineTest: onlineTest, onlineSignIn: onlineSignIn, onlineCreateSheet: onlineCreateSheet, onlineConnect: onlineConnect, onlinePull: onlinePull, onlinePushAll: onlinePushAll,
+    onlineSaveConfig: onlineSaveConfig, onlineTest: onlineTest, onlineSignIn: onlineSignIn, onlineCreateSheet: onlineCreateSheet, onlineConnect: onlineConnect, onlinePull: onlinePull, onlinePushAll: onlinePushAll, toggleOnlineBox: toggleOnlineBox,
     addUser: addUser, approveUser: approveUser, toggleRole: toggleRole, resetUserPw: resetUserPw, removeUser: removeUser,
     addAccount: addAccount, resetPin: resetPin, removeAccount: removeAccount, exportDash: exportDash
   };
@@ -6542,6 +6663,11 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     var m = h.match(/join=([A-Za-z0-9]+)/);
     if (m && m[1]) {
       var code = m[1];
+      // ถ้าลิงก์แนบการตั้งค่าออนไลน์มา → ตั้งค่า API ให้เข้าทำข้อสอบจากเครื่องนี้ได้
+      var mc = h.match(/cfg=([^&]+)/);
+      if (mc && mc[1] && window.API) {
+        try { var c = JSON.parse(decodeURIComponent(atob(mc[1]))); if (c.u) API.setConfig({ url: c.u, appToken: c.t || '', enabled: true }); } catch (e) {}
+      }
       // ลบรหัสออกจาก URL (กันการเข้าซ้ำเมื่อรีเฟรช) — best-effort ทั้งบนเว็บและไฟล์ offline
       try {
         if (window.history && history.replaceState) {
