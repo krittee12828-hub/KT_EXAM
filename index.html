@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>ระบบพัฒนาคะแนนข้อสอบ</title>
+  <title>EX-Elevate</title>
   <meta name="description" content="ระบบฝึกทำข้อสอบเพื่อพัฒนาคะแนน พร้อมออกเกียรติบัตร — ทำงานในเบราว์เซอร์ล้วน">
   <meta name="theme-color" content="#0f9466">
   <!-- รองรับการ "เพิ่มลงหน้าจอโฮม" บน iPad/แท็บเล็ต ให้เปิดแบบเต็มจอเหมือนแอป -->
@@ -771,8 +771,8 @@ code { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; background
         <svg viewBox="0 0 24 24" fill="none"><path d="M4 16l5-5 4 3 7-8" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="20" cy="6" r="1.6" fill="currentColor"/></svg>
       </span>
       <span>
-        <span class="brand-name">พัฒนาคะแนนข้อสอบ</span>
-        <span class="brand-sub">Score Improvement System</span>
+        <span class="brand-name">EX-Elevate</span>
+        <span class="brand-sub">ระบบพัฒนาคะแนนข้อสอบ</span>
       </span>
     </a>
     <span class="spacer"></span>
@@ -829,7 +829,7 @@ code { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; background
       </div>
 
       <div class="home-footer">
-        <span class="foot-ver">ระบบพัฒนาคะแนนข้อสอบ · ทำงานในเครื่อง ไม่ต้องใช้อินเทอร์เน็ต</span>
+        <span class="foot-ver">EX-Elevate · ระบบพัฒนาคะแนนข้อสอบ · ทำงานในเครื่อง ไม่ต้องใช้อินเทอร์เน็ต</span>
         <button class="support-link" onclick="Support.open()">♡ สนับสนุนผู้พัฒนา</button>
       </div>
     </div>
@@ -980,7 +980,7 @@ code { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; background
   </section>
 
   <footer class="copyright">
-    © 2568 ระบบพัฒนาคะแนนข้อสอบ · พัฒนาโดย กฤตธี โอบอ้อม — สงวนลิขสิทธิ์ตามกฎหมาย ห้ามคัดลอกหรือดัดแปลงโดยไม่ได้รับอนุญาต
+    © 2568 EX-Elevate · พัฒนาโดย กฤตธี โอบอ้อม — สงวนลิขสิทธิ์ตามกฎหมาย ห้ามคัดลอกหรือดัดแปลงโดยไม่ได้รับอนุญาต
   </footer>
 
   <!-- Scripts -->
@@ -3604,6 +3604,8 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
 
     // ===== Questions =====
     getQuestions: function () { return load().questions; },
+    normCategory: function (v) { return normCategory(v); },
+    categoryLabel: function (v) { var c = normCategory(v); return c === 'mock' ? 'ข้อสอบจำลอง' : c === 'practice' ? 'พัฒนาคะแนน' : 'ทั้งสองแบบ'; },
     distinct: function (field) {
       var set = {}, qs = load().questions;
       qs.forEach(function (q) { var v = String(q[field] || '').trim(); if (v) set[v] = true; });
@@ -3645,6 +3647,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
           id: uid('Q'), subject: String(r.Subject || r.subject || '').trim(),
           grade: String(r.Grade || r.grade || '').trim(),
           topic: String(r.Topic || r.topic || '').trim(), difficulty: diff,
+          category: normCategory(r.Category || r.category || r['ประเภท'] || 'both'),
           question: question, choices: choices, answer: answer,
           ownerId: owner.id || '', ownerName: owner.name || ''
         });
@@ -3748,15 +3751,18 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
       opts = opts || {};
       var shuffleQ = opts.shuffleQuestions !== false;   // ค่าเริ่มต้น: สุ่มลำดับข้อ
       var shuffleC = opts.shuffleChoices !== false;      // ค่าเริ่มต้น: สลับตัวเลือก
+      var mode = opts.mode === 'mock' ? 'mock' : opts.mode === 'practice' ? 'practice' : '';
       var qs = load().questions;
       var topicSet = normalizeTopics(topics);
       var pool = qs.filter(function (q) {
         if (subject && subject !== 'ทั้งหมด' && String(q.subject || '').trim() !== String(subject).trim()) return false;
         if (grade && String(q.grade) !== String(grade)) return false;
         if (topicSet && topicSet.indexOf(String(q.topic).trim()) === -1) return false;
+        // แยกประเภทข้อสอบ: ชุด "ข้อสอบจำลอง" ดึงเฉพาะข้อประเภท mock/ทั้งสองแบบ, "พัฒนาคะแนน" ดึงเฉพาะ practice/ทั้งสองแบบ
+        if (mode && !eligibleForMode(q, mode)) return false;
         return true;
       });
-      if (!pool.length) return { ok: false, message: 'ไม่พบข้อสอบที่ตรงกับเงื่อนไข (วิชา/ระดับชั้น/ประเด็น)' };
+      if (!pool.length) return { ok: false, message: 'ไม่พบข้อสอบที่ตรงกับเงื่อนไข (วิชา/ระดับชั้น/ประเด็น/ประเภท)' };
       // สุ่มเลือกข้อสอบจากคลัง: สลับลำดับก่อนตัดเอาจำนวนที่ต้องการ → ได้ชุดสุ่มไม่ซ้ำกันในแต่ละครั้ง
       if (shuffleQ) shuffle(pool);
       var n = Math.min(Number(count) || pool.length, pool.length);
@@ -4057,6 +4063,18 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     }
     return 'C' + Date.now().toString(36).toUpperCase().slice(-5);
   }
+  // ประเภทข้อสอบ: 'practice' (พัฒนาคะแนน), 'mock' (ข้อสอบจำลอง), 'both' (ใช้ได้ทั้งสองแบบ)
+  function normCategory(v) {
+    var s = String(v == null ? '' : v).trim().toLowerCase();
+    if (s === 'mock' || s.indexOf('จำลอง') !== -1) return 'mock';
+    if (s === 'practice' || s.indexOf('พัฒนา') !== -1) return 'practice';
+    return 'both';
+  }
+  function eligibleForMode(q, mode) {
+    var c = normCategory(q.category);
+    return c === 'both' || c === mode;
+  }
+
   function normalizeTopics(topics) {
     if (!topics) return null;
     var arr = Array.isArray(topics) ? topics.slice() : String(topics).split(',');
@@ -4673,7 +4691,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     var stu = { name: a.name, number: a.number, grade: a.grade, class: a.grade, room: a.room, studentUserId: a.studentUserId, email: a.email || '' };
     if (!DB.canAttempt(s.id, stu)) { UI.toast('คุณได้ทำรอบสอบนี้ไปแล้ว (อนุญาตครั้งเดียวต่อคน)', 'err'); return; }
 
-    var built = DB.buildExam(s.grade, s.topics, s.count, s.subject, { shuffleQuestions: s.shuffleQuestions, shuffleChoices: s.shuffleChoices });
+    var built = DB.buildExam(s.grade, s.topics, s.count, s.subject, { shuffleQuestions: s.shuffleQuestions, shuffleChoices: s.shuffleChoices, mode: s.mode });
     if (!built.ok) { UI.toast(built.message, 'err'); return; }
 
     state.student = stu;
@@ -4823,7 +4841,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
         (school ? '<div class="cert-school">' + esc(school) + '</div>' : '') +
         '<div class="cert-seal">★</div>' +
         '<div class="cert-kind">เกียรติบัตร</div>' +
-        '<div class="cert-sub">ระบบพัฒนาคะแนนข้อสอบ</div>' +
+        '<div class="cert-sub">EX-Elevate · ระบบพัฒนาคะแนนข้อสอบ</div>' +
         '<div style="color:var(--muted)">มอบไว้เพื่อแสดงว่า</div>' +
         '<div class="cert-name">' + esc(s.name) + '</div>' +
         '<p class="cert-body">ได้ผ่านการทดสอบพัฒนาคะแนน ' + esc(subjLine) + '<b>การสอบ' + esc(state.examType) + '</b> ' +
@@ -4942,7 +4960,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
   'use strict';
   var qs = UI.qs, qsa = UI.qsa, esc = UI.esc;
   var importRows = [];
-  var IMPORT_HEADERS = ['Subject', 'Grade', 'Topic', 'Difficulty', 'Question', 'Choice1', 'Choice2', 'Choice3', 'Choice4', 'Choice5', 'Answer'];
+  var IMPORT_HEADERS = ['Subject', 'Grade', 'Topic', 'Difficulty', 'Category', 'Question', 'Choice1', 'Choice2', 'Choice3', 'Choice4', 'Choice5', 'Answer'];
 
   // เมนูตามบทบาท
   var NAV = {
@@ -5199,7 +5217,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
       head('คลังข้อสอบ', 'เพิ่ม แก้ไข ลบ และนำเข้าข้อสอบจากไฟล์ CSV') +
       // นำเข้า
       '<div class="card"><h2 style="font-size:1.15rem">นำเข้าจากไฟล์ CSV</h2>' +
-        '<p class="card-lead">ดาวน์โหลดแม่แบบ กรอกใน Excel/Google ชีต แล้ว <b>บันทึกเป็น .csv</b> ก่อนนำเข้า (เปิด/บันทึก .csv ได้ทั้ง Excel และ Numbers)</p>' +
+        '<p class="card-lead">ดาวน์โหลดแม่แบบ กรอกใน Excel/Google ชีต แล้ว <b>บันทึกเป็น .csv</b> ก่อนนำเข้า (เปิด/บันทึก .csv ได้ทั้ง Excel และ Numbers)<br>คอลัมน์ <b>Category</b> = ประเภทข้อสอบ: <code>พัฒนาคะแนน</code> / <code>ข้อสอบจำลอง</code> / <code>ทั้งสองแบบ</code> (เว้นว่าง = ทั้งสองแบบ) เพื่อแยกคลังเวลาสร้างชุดสอบ</p>' +
         '<div class="btn-row" style="margin:14px 0"><button class="btn btn-ghost" onclick="Teacher.downloadTemplate()">⬇ ดาวน์โหลดแม่แบบ (.csv)</button></div>' +
         '<div class="field"><label>เลือกไฟล์ .csv</label><input type="file" id="xlFile" accept=".csv,.txt" onchange="Teacher.previewExcel()"></div>' +
         '<div id="importInfo"></div>' +
@@ -5217,50 +5235,64 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
         '</div>' +
         '<div class="grid-2"><div class="field"><label>ประเด็น</label><input id="qTopic" placeholder="เช่น จำนวนเต็ม"></div>' +
           '<div class="field"><label>ความยาก</label><select id="qDiff"><option>ง่าย</option><option selected>ปานกลาง</option><option>ยาก</option></select></div></div>' +
+        '<div class="field"><label>ประเภทข้อสอบ <span class="hint">(ใช้แยกคลังเวลาสร้างชุดสอบ)</span></label>' +
+          '<select id="qCategory"><option value="both" selected>ใช้ได้ทั้งสองแบบ</option><option value="practice">พัฒนาคะแนน</option><option value="mock">ข้อสอบจำลอง</option></select></div>' +
         '<div class="btn-row"><button class="btn btn-primary" onclick="Teacher.saveQuestion()">บันทึกข้อสอบ</button>' +
           '<button class="btn btn-ghost hidden" id="qCancel" onclick="Teacher.resetQuestion()">ยกเลิกแก้ไข</button></div>' +
       '</div>' +
       // รายการ
       '<div class="card"><h2 style="font-size:1.15rem">รายการข้อสอบ (<span id="qCount">0</span> ข้อ)</h2>' +
-        '<div class="btn-row" style="align-items:center">' +
-          '<div class="field" style="flex:1;margin:0"><input id="qSearch" placeholder="ค้นหาข้อสอบ (วิชา/ชั้น/ประเด็น/คำถาม)" oninput="Teacher.loadQuestions()"></div>' +
+        '<div class="btn-row" style="align-items:center;flex-wrap:wrap">' +
+          '<div class="field" style="flex:1;min-width:180px;margin:0"><input id="qSearch" placeholder="ค้นหาข้อสอบ (วิชา/ชั้น/ประเด็น/คำถาม)" oninput="Teacher.loadQuestions()"></div>' +
+          '<div class="field" style="margin:0;min-width:150px"><select id="qFilterCat" onchange="Teacher.loadQuestions()"><option value="">ทุกประเภท</option><option value="practice">พัฒนาคะแนน</option><option value="mock">ข้อสอบจำลอง</option><option value="both">ทั้งสองแบบ</option></select></div>' +
           '<label class="switch-line"><input type="checkbox" id="qMine" onchange="Teacher.loadQuestions()"> เฉพาะของฉัน</label>' +
         '</div>' +
-        '<div class="table-wrap"><table><thead><tr><th>วิชา</th><th>ชั้น</th><th>ประเด็น</th><th>ยาก</th><th>คำถาม</th><th>เฉลย</th><th>ผู้เพิ่ม</th><th></th></tr></thead>' +
+        '<div class="table-wrap"><table><thead><tr><th>วิชา</th><th>ชั้น</th><th>ประเด็น</th><th>ประเภท</th><th>ยาก</th><th>คำถาม</th><th>เฉลย</th><th>ผู้เพิ่ม</th><th></th></tr></thead>' +
         '<tbody id="qBody"></tbody></table></div></div>';
     loadQuestions();
+  }
+  function catBadge(c) {
+    var k = DB.normCategory(c);
+    var cls = k === 'mock' ? 'scheduled' : k === 'practice' ? 'pass' : 'off';
+    return '<span class="pill ' + cls + '" style="font-size:.7rem">' + esc(DB.categoryLabel(c)) + '</span>';
   }
   function loadQuestions() {
     var kw = val('qSearch').toLowerCase();
     var mine = qs('#qMine') && qs('#qMine').checked;
+    var fcat = val('qFilterCat');
     var meId = (Auth.staff() || {}).id;
     var list = DB.getQuestions().filter(function (q) {
       if (mine && q.ownerId !== meId) return false;
+      if (fcat && DB.normCategory(q.category) !== fcat) return false;
       if (!kw) return true;
       return ((q.subject || '') + ' ' + (q.grade || '') + ' ' + (q.topic || '') + ' ' + q.question).toLowerCase().indexOf(kw) !== -1;
     });
     qs('#qCount').textContent = list.length;
     qs('#qBody').innerHTML = list.length ? list.map(function (q) {
-      return '<tr><td>' + esc(q.subject || '-') + '</td><td>' + esc(q.grade) + '</td><td>' + esc(q.topic) + '</td><td>' + esc(q.difficulty) +
-        '</td><td>' + esc(trunc(q.question, 38)) + '</td><td>' + esc(q.answer) + '</td><td>' + esc(q.ownerName || '-') + '</td>' +
-        '<td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick=\'Teacher.editQuestion(' + JSON.stringify(q) + ')\'>แก้ไข</button> ' +
-        '<button class="btn btn-danger btn-sm" onclick="Teacher.deleteQuestion(\'' + q.id + '\')">ลบ</button></td></tr>';
-    }).join('') : emptyRow(8, 'ไม่พบข้อสอบ');
+      return '<tr><td>' + esc(q.subject || '-') + '</td><td>' + esc(q.grade) + '</td><td>' + esc(q.topic) + '</td><td>' + catBadge(q.category) +
+        '</td><td>' + esc(q.difficulty) + '</td><td>' + esc(trunc(q.question, 38)) + '</td><td>' + esc(q.answer) + '</td><td>' + esc(q.ownerName || '-') + '</td>' +
+        '<td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="Teacher.editQuestion(' + jsAttr(q.id) + ')">แก้ไข</button> ' +
+        '<button class="btn btn-danger btn-sm" onclick="Teacher.deleteQuestion(' + jsAttr(q.id) + ')">ลบ</button></td></tr>';
+    }).join('') : emptyRow(9, 'ไม่พบข้อสอบ');
   }
   function saveQuestion() {
     var choices = ['qC1', 'qC2', 'qC3', 'qC4', 'qC5'].map(function (i) { return val(i); }).filter(function (c) { return c; });
     var q = { id: val('qId'), question: val('qQ'), choices: choices, answer: val('qAns'),
-      subject: val('qSubject'), grade: val('qGrade'), topic: val('qTopic'), difficulty: val('qDiff') };
+      subject: val('qSubject'), grade: val('qGrade'), topic: val('qTopic'), difficulty: val('qDiff'),
+      category: DB.normCategory(val('qCategory')) };
     if (!q.question || choices.length < 2 || !q.answer) { UI.toast('กรอกคำถาม ตัวเลือกอย่างน้อย 2 ข้อ และเฉลย', 'err'); return; }
     if (choices.indexOf(q.answer) === -1) { UI.toast('เฉลยต้องตรงกับตัวเลือกข้อใดข้อหนึ่ง', 'err'); return; }
     if (!q.id) { var o = currentOwner(); q.ownerId = o.id; q.ownerName = o.name; }
     if (q.id) DB.updateQuestion(q); else DB.addQuestion(q);
     UI.toast('บันทึกข้อสอบแล้ว'); resetQuestion(); loadQuestions();
   }
-  function editQuestion(q) {
+  function editQuestion(idOrObj) {
+    var q = (typeof idOrObj === 'string') ? DB.getQuestions().filter(function (x) { return x.id === idOrObj; })[0] : idOrObj;
+    if (!q) { UI.toast('ไม่พบข้อสอบ', 'err'); return; }
     qs('#qFormTitle').textContent = 'แก้ไขข้อสอบ';
     set('qId', q.id); set('qQ', q.question); set('qAns', q.answer);
     set('qSubject', q.subject || ''); set('qGrade', q.grade); set('qTopic', q.topic); set('qDiff', q.difficulty);
+    set('qCategory', DB.normCategory(q.category));
     ['qC1', 'qC2', 'qC3', 'qC4', 'qC5'].forEach(function (id, i) { set(id, q.choices[i] || ''); });
     qs('#qCancel').classList.remove('hidden');
     scrollToTop();
@@ -5273,14 +5305,15 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
   function resetQuestion() {
     qs('#qFormTitle').textContent = 'เพิ่มข้อสอบใหม่';
     ['qId', 'qQ', 'qC1', 'qC2', 'qC3', 'qC4', 'qC5', 'qAns', 'qTopic'].forEach(function (i) { set(i, ''); });
-    set('qDiff', 'ปานกลาง'); qs('#qCancel').classList.add('hidden');
+    set('qDiff', 'ปานกลาง'); set('qCategory', 'both'); qs('#qCancel').classList.add('hidden');
   }
   // --- CSV (ไม่พึ่งไลบรารีภายนอก) ---
   function downloadTemplate() {
     var aoa = [
       IMPORT_HEADERS,
-      ['คณิตศาสตร์', 'ม.1', 'จำนวนเต็ม', 'ง่าย', '(-3) + 5 มีค่าเท่าใด', '2', '-2', '8', '-8', '', '2'],
-      ['คณิตศาสตร์', 'ม.2', 'สมการ', 'ปานกลาง', 'ถ้า 2x + 3 = 11 แล้ว x มีค่าเท่าใด', '4', '5', '7', '8', '', '4']
+      ['คณิตศาสตร์', 'ม.1', 'จำนวนเต็ม', 'ง่าย', 'พัฒนาคะแนน', '(-3) + 5 มีค่าเท่าใด', '2', '-2', '8', '-8', '', '2'],
+      ['คณิตศาสตร์', 'ม.2', 'สมการ', 'ปานกลาง', 'ข้อสอบจำลอง', 'ถ้า 2x + 3 = 11 แล้ว x มีค่าเท่าใด', '4', '5', '7', '8', '', '4'],
+      ['วิทยาศาสตร์', 'ม.1', 'พลังงาน', 'ง่าย', 'ทั้งสองแบบ', 'พลังงานมีหน่วยเป็นอะไร', 'จูล', 'เมตร', 'วินาที', 'กิโลกรัม', '', 'จูล']
     ];
     UI.download('แม่แบบนำเข้าข้อสอบ.csv', aoaToCSV(aoa), 'text/csv;charset=utf-8');
   }
@@ -5375,16 +5408,20 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     mode = (mode === 'mock') ? 'mock' : 'practice';
     set('sesMode', mode);
     qsa('#sesModeSeg [data-mode]').forEach(function (b) { b.classList.toggle('on', b.dataset.mode === mode); });
+    if (qs('#sesTopics')) refreshTopics();   // อัปเดตจำนวนข้อสอบที่ใช้ได้ตามประเภท
   }
   // ประเด็นที่มีอยู่จริงในวิชา/ชั้นที่เลือก + อัปเดตจำนวนข้อสอบที่ใช้ได้
   function refreshTopics() { renderTopicChips(selectedTopics()); }
   function renderTopicChips(selected) {
     selected = selected || [];
-    var subject = val('sesSubject'), grade = val('sesGrade');
+    var subject = val('sesSubject'), grade = val('sesGrade'), mode = val('sesMode') || 'practice';
     var topicSet = {}, avail = 0;
     DB.getQuestions().forEach(function (q) {
       if (subject && String(q.subject || '') !== subject) return;
       if (grade && String(q.grade || '') !== grade) return;
+      // นับเฉพาะข้อสอบที่ใช้กับโหมดนี้ได้ (ประเภทตรงกัน หรือใช้ได้ทั้งสองแบบ)
+      var cat = DB.normCategory(q.category);
+      if (cat !== 'both' && cat !== mode) return;
       avail++;
       if (q.topic) topicSet[q.topic] = 1;
     });
