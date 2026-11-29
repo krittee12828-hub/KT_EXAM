@@ -760,6 +760,10 @@ code { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; background
 @keyframes livePulse { 0%,100%{opacity:1;transform:scale(1);} 50%{opacity:.35;transform:scale(.75);} }
 @media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
 
+/* กันการลากเลือกเนื้อหา (ยกเว้นช่องกรอก) — ตัวช่วยยับยั้งการคัดลอก */
+body { -webkit-user-select: none; -moz-user-select: none; user-select: none; }
+input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; -moz-user-select: text; user-select: text; }
+
 </style>
   </head>
 <body>
@@ -786,9 +790,9 @@ code { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; background
     <div class="wrap">
       <div class="hero">
         <div class="hero-inner">
-          <span class="kicker">● ฝึกทำข้อสอบเพื่อพัฒนาคะแนน</span>
-          <h1>เลือกสิ่งที่อยากทำวันนี้<br>พัฒนาคะแนน หรือ ลองสนามจริง</h1>
-          <p>เลือกได้จากหน้านี้เลย ข้อมูลทั้งหมดเก็บอยู่ในเครื่องนี้ ไม่ต้องเชื่อมต่อเซิร์ฟเวอร์</p>
+          <span class="kicker" id="heroKicker">● ฝึกทำข้อสอบเพื่อพัฒนาคะแนน</span>
+          <h1 id="heroTitle">เลือกสิ่งที่อยากทำวันนี้<br>พัฒนาคะแนน หรือ ลองสนามจริง</h1>
+          <p id="heroSub">เลือกได้จากหน้านี้เลย ข้อมูลทั้งหมดเก็บอยู่ในเครื่องนี้ ไม่ต้องเชื่อมต่อเซิร์ฟเวอร์</p>
         </div>
         <svg class="hero-arc" viewBox="0 0 320 320" fill="none" aria-hidden="true">
           <circle cx="160" cy="160" r="120" stroke="rgba(47,192,138,.25)" stroke-width="10"/>
@@ -3606,6 +3610,28 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     getQuestions: function () { return load().questions; },
     normCategory: function (v) { return normCategory(v); },
     categoryLabel: function (v) { var c = normCategory(v); return c === 'mock' ? 'ข้อสอบจำลอง' : c === 'practice' ? 'พัฒนาคะแนน' : 'ทั้งสองแบบ'; },
+    // ค่าที่มีอยู่จริงในคลัง (สำหรับให้ครูเลือกตอนสร้างชุดสอบ) กรองตามวิชา/ชั้น/โหมด
+    questionFacets: function (subject, grade, mode) {
+      var topics = {}, areas = {}, years = {}, sems = {}, count = 0;
+      load().questions.forEach(function (q) {
+        if (subject && String(q.subject || '') !== subject) return;
+        if (grade && String(q.grade || '') !== grade) return;
+        if (mode && !eligibleForMode(q, mode)) return;
+        count++;
+        if (q.topic) topics[String(q.topic).trim()] = 1;
+        if (q.area) areas[String(q.area).trim()] = 1;
+        if (q.academicYear) years[String(q.academicYear).trim()] = 1;
+        if (q.semester) sems[String(q.semester).trim()] = 1;
+      });
+      var sortTh = function (a, b) { return a.localeCompare(b, 'th'); };
+      return {
+        count: count,
+        topics: Object.keys(topics).sort(sortTh),
+        areas: Object.keys(areas).sort(sortTh),
+        years: Object.keys(years).sort(function (a, b) { return String(b).localeCompare(String(a), 'th'); }),
+        semesters: Object.keys(sems).sort(sortTh)
+      };
+    },
     distinct: function (field) {
       var set = {}, qs = load().questions;
       qs.forEach(function (q) { var v = String(q[field] || '').trim(); if (v) set[v] = true; });
@@ -3647,6 +3673,9 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
           id: uid('Q'), subject: String(r.Subject || r.subject || '').trim(),
           grade: String(r.Grade || r.grade || '').trim(),
           topic: String(r.Topic || r.topic || '').trim(), difficulty: diff,
+          area: String(r.Area || r.area || r['สาระสำคัญ'] || r['กลุ่มสาระ'] || '').trim(),
+          academicYear: String(r.AcademicYear || r.academicYear || r.Year || r['ปีการศึกษา'] || '').trim(),
+          semester: String(r.Semester || r.semester || r['ภาคเรียน'] || '').trim(),
           category: normCategory(r.Category || r.category || r['ประเภท'] || 'both'),
           question: question, choices: choices, answer: answer,
           ownerId: owner.id || '', ownerName: owner.name || ''
@@ -3704,6 +3733,9 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
         subject: s.subject || '',
         examType: s.examType || 'กลางภาค', grade: s.grade || '',
         topics: Array.isArray(s.topics) ? s.topics : [],
+        poolAreas: Array.isArray(s.poolAreas) ? s.poolAreas : [],
+        poolYears: Array.isArray(s.poolYears) ? s.poolYears : [],
+        poolSems: Array.isArray(s.poolSems) ? s.poolSems : [],
         count: Number(s.count) || 20,
         shuffleQuestions: s.shuffleQuestions !== false && s.shuffleQuestions !== 'false',
         shuffleChoices: s.shuffleChoices !== false && s.shuffleChoices !== 'false',
@@ -3752,17 +3784,23 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
       var shuffleQ = opts.shuffleQuestions !== false;   // ค่าเริ่มต้น: สุ่มลำดับข้อ
       var shuffleC = opts.shuffleChoices !== false;      // ค่าเริ่มต้น: สลับตัวเลือก
       var mode = opts.mode === 'mock' ? 'mock' : opts.mode === 'practice' ? 'practice' : '';
+      // ตัวกรองเพิ่มเติม: สาระสำคัญ / ปีการศึกษา / ภาคเรียน (อาร์เรย์ว่าง = ไม่กรอง = เอาทั้งหมด)
+      function toSet(a) { if (!a || !a.length) return null; var m = {}; a.forEach(function (v) { v = String(v).trim(); if (v) m[v] = 1; }); return Object.keys(m).length ? m : null; }
+      var areaSet = toSet(opts.areas), yearSet = toSet(opts.years), semSet = toSet(opts.semesters);
       var qs = load().questions;
       var topicSet = normalizeTopics(topics);
       var pool = qs.filter(function (q) {
         if (subject && subject !== 'ทั้งหมด' && String(q.subject || '').trim() !== String(subject).trim()) return false;
         if (grade && String(q.grade) !== String(grade)) return false;
         if (topicSet && topicSet.indexOf(String(q.topic).trim()) === -1) return false;
+        if (areaSet && !areaSet[String(q.area || '').trim()]) return false;
+        if (yearSet && !yearSet[String(q.academicYear || '').trim()]) return false;
+        if (semSet && !semSet[String(q.semester || '').trim()]) return false;
         // แยกประเภทข้อสอบ: ชุด "ข้อสอบจำลอง" ดึงเฉพาะข้อประเภท mock/ทั้งสองแบบ, "พัฒนาคะแนน" ดึงเฉพาะ practice/ทั้งสองแบบ
         if (mode && !eligibleForMode(q, mode)) return false;
         return true;
       });
-      if (!pool.length) return { ok: false, message: 'ไม่พบข้อสอบที่ตรงกับเงื่อนไข (วิชา/ระดับชั้น/ประเด็น/ประเภท)' };
+      if (!pool.length) return { ok: false, message: 'ไม่พบข้อสอบที่ตรงกับเงื่อนไข (วิชา/ชั้น/ประเด็น/สาระ/ปี/ภาค/ประเภท)' };
       // สุ่มเลือกข้อสอบจากคลัง: สลับลำดับก่อนตัดเอาจำนวนที่ต้องการ → ได้ชุดสุ่มไม่ซ้ำกันในแต่ละครั้ง
       if (shuffleQ) shuffle(pool);
       var n = Math.min(Number(count) || pool.length, pool.length);
@@ -4691,7 +4729,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     var stu = { name: a.name, number: a.number, grade: a.grade, class: a.grade, room: a.room, studentUserId: a.studentUserId, email: a.email || '' };
     if (!DB.canAttempt(s.id, stu)) { UI.toast('คุณได้ทำรอบสอบนี้ไปแล้ว (อนุญาตครั้งเดียวต่อคน)', 'err'); return; }
 
-    var built = DB.buildExam(s.grade, s.topics, s.count, s.subject, { shuffleQuestions: s.shuffleQuestions, shuffleChoices: s.shuffleChoices, mode: s.mode });
+    var built = DB.buildExam(s.grade, s.topics, s.count, s.subject, { shuffleQuestions: s.shuffleQuestions, shuffleChoices: s.shuffleChoices, mode: s.mode, areas: s.poolAreas, years: s.poolYears, semesters: s.poolSems });
     if (!built.ok) { UI.toast(built.message, 'err'); return; }
 
     state.student = stu;
@@ -4960,7 +4998,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
   'use strict';
   var qs = UI.qs, qsa = UI.qsa, esc = UI.esc;
   var importRows = [];
-  var IMPORT_HEADERS = ['Subject', 'Grade', 'Topic', 'Difficulty', 'Category', 'Question', 'Choice1', 'Choice2', 'Choice3', 'Choice4', 'Choice5', 'Answer'];
+  var IMPORT_HEADERS = ['Subject', 'Grade', 'Area', 'Topic', 'AcademicYear', 'Semester', 'Difficulty', 'Category', 'Question', 'Choice1', 'Choice2', 'Choice3', 'Choice4', 'Choice5', 'Answer'];
 
   // เมนูตามบทบาท
   var NAV = {
@@ -5234,7 +5272,12 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
           selField('qGrade', 'ระดับชั้น', grades) +
         '</div>' +
         '<div class="grid-2"><div class="field"><label>ประเด็น</label><input id="qTopic" placeholder="เช่น จำนวนเต็ม"></div>' +
-          '<div class="field"><label>ความยาก</label><select id="qDiff"><option>ง่าย</option><option selected>ปานกลาง</option><option>ยาก</option></select></div></div>' +
+          '<div class="field"><label>สาระสำคัญ <span class="hint">(กลุ่มเนื้อหา)</span></label><input id="qArea" placeholder="เช่น พีชคณิต"></div></div>' +
+        '<div class="grid-3">' +
+          '<div class="field"><label>ปีการศึกษา</label><input id="qYear" placeholder="เช่น 2568"></div>' +
+          '<div class="field"><label>ภาคเรียน</label><select id="qSem"><option value="">-</option><option>1</option><option>2</option></select></div>' +
+          '<div class="field"><label>ความยาก</label><select id="qDiff"><option>ง่าย</option><option selected>ปานกลาง</option><option>ยาก</option></select></div>' +
+        '</div>' +
         '<div class="field"><label>ประเภทข้อสอบ <span class="hint">(ใช้แยกคลังเวลาสร้างชุดสอบ)</span></label>' +
           '<select id="qCategory"><option value="both" selected>ใช้ได้ทั้งสองแบบ</option><option value="practice">พัฒนาคะแนน</option><option value="mock">ข้อสอบจำลอง</option></select></div>' +
         '<div class="btn-row"><button class="btn btn-primary" onclick="Teacher.saveQuestion()">บันทึกข้อสอบ</button>' +
@@ -5247,7 +5290,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
           '<div class="field" style="margin:0;min-width:150px"><select id="qFilterCat" onchange="Teacher.loadQuestions()"><option value="">ทุกประเภท</option><option value="practice">พัฒนาคะแนน</option><option value="mock">ข้อสอบจำลอง</option><option value="both">ทั้งสองแบบ</option></select></div>' +
           '<label class="switch-line"><input type="checkbox" id="qMine" onchange="Teacher.loadQuestions()"> เฉพาะของฉัน</label>' +
         '</div>' +
-        '<div class="table-wrap"><table><thead><tr><th>วิชา</th><th>ชั้น</th><th>ประเด็น</th><th>ประเภท</th><th>ยาก</th><th>คำถาม</th><th>เฉลย</th><th>ผู้เพิ่ม</th><th></th></tr></thead>' +
+        '<div class="table-wrap"><table><thead><tr><th>วิชา</th><th>ชั้น</th><th>สาระ</th><th>ประเด็น</th><th>ปี/ภาค</th><th>ประเภท</th><th>ยาก</th><th>คำถาม</th><th>เฉลย</th><th>ผู้เพิ่ม</th><th></th></tr></thead>' +
         '<tbody id="qBody"></tbody></table></div></div>';
     loadQuestions();
   }
@@ -5265,20 +5308,22 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
       if (mine && q.ownerId !== meId) return false;
       if (fcat && DB.normCategory(q.category) !== fcat) return false;
       if (!kw) return true;
-      return ((q.subject || '') + ' ' + (q.grade || '') + ' ' + (q.topic || '') + ' ' + q.question).toLowerCase().indexOf(kw) !== -1;
+      return ((q.subject || '') + ' ' + (q.grade || '') + ' ' + (q.area || '') + ' ' + (q.topic || '') + ' ' + (q.academicYear || '') + ' ' + (q.semester || '') + ' ' + q.question).toLowerCase().indexOf(kw) !== -1;
     });
     qs('#qCount').textContent = list.length;
     qs('#qBody').innerHTML = list.length ? list.map(function (q) {
-      return '<tr><td>' + esc(q.subject || '-') + '</td><td>' + esc(q.grade) + '</td><td>' + esc(q.topic) + '</td><td>' + catBadge(q.category) +
-        '</td><td>' + esc(q.difficulty) + '</td><td>' + esc(trunc(q.question, 38)) + '</td><td>' + esc(q.answer) + '</td><td>' + esc(q.ownerName || '-') + '</td>' +
+      var ys = (q.academicYear || '-') + (q.semester ? ('/' + q.semester) : '');
+      return '<tr><td>' + esc(q.subject || '-') + '</td><td>' + esc(q.grade) + '</td><td>' + esc(q.area || '-') + '</td><td>' + esc(q.topic) + '</td><td>' + esc(ys) + '</td><td>' + catBadge(q.category) +
+        '</td><td>' + esc(q.difficulty) + '</td><td>' + esc(trunc(q.question, 32)) + '</td><td>' + esc(q.answer) + '</td><td>' + esc(q.ownerName || '-') + '</td>' +
         '<td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="Teacher.editQuestion(' + jsAttr(q.id) + ')">แก้ไข</button> ' +
         '<button class="btn btn-danger btn-sm" onclick="Teacher.deleteQuestion(' + jsAttr(q.id) + ')">ลบ</button></td></tr>';
-    }).join('') : emptyRow(9, 'ไม่พบข้อสอบ');
+    }).join('') : emptyRow(11, 'ไม่พบข้อสอบ');
   }
   function saveQuestion() {
     var choices = ['qC1', 'qC2', 'qC3', 'qC4', 'qC5'].map(function (i) { return val(i); }).filter(function (c) { return c; });
     var q = { id: val('qId'), question: val('qQ'), choices: choices, answer: val('qAns'),
       subject: val('qSubject'), grade: val('qGrade'), topic: val('qTopic'), difficulty: val('qDiff'),
+      area: val('qArea'), academicYear: val('qYear'), semester: val('qSem'),
       category: DB.normCategory(val('qCategory')) };
     if (!q.question || choices.length < 2 || !q.answer) { UI.toast('กรอกคำถาม ตัวเลือกอย่างน้อย 2 ข้อ และเฉลย', 'err'); return; }
     if (choices.indexOf(q.answer) === -1) { UI.toast('เฉลยต้องตรงกับตัวเลือกข้อใดข้อหนึ่ง', 'err'); return; }
@@ -5292,6 +5337,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     qs('#qFormTitle').textContent = 'แก้ไขข้อสอบ';
     set('qId', q.id); set('qQ', q.question); set('qAns', q.answer);
     set('qSubject', q.subject || ''); set('qGrade', q.grade); set('qTopic', q.topic); set('qDiff', q.difficulty);
+    set('qArea', q.area || ''); set('qYear', q.academicYear || ''); set('qSem', q.semester || '');
     set('qCategory', DB.normCategory(q.category));
     ['qC1', 'qC2', 'qC3', 'qC4', 'qC5'].forEach(function (id, i) { set(id, q.choices[i] || ''); });
     qs('#qCancel').classList.remove('hidden');
@@ -5304,16 +5350,16 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
   }
   function resetQuestion() {
     qs('#qFormTitle').textContent = 'เพิ่มข้อสอบใหม่';
-    ['qId', 'qQ', 'qC1', 'qC2', 'qC3', 'qC4', 'qC5', 'qAns', 'qTopic'].forEach(function (i) { set(i, ''); });
-    set('qDiff', 'ปานกลาง'); set('qCategory', 'both'); qs('#qCancel').classList.add('hidden');
+    ['qId', 'qQ', 'qC1', 'qC2', 'qC3', 'qC4', 'qC5', 'qAns', 'qTopic', 'qArea', 'qYear'].forEach(function (i) { set(i, ''); });
+    set('qDiff', 'ปานกลาง'); set('qSem', ''); set('qCategory', 'both'); qs('#qCancel').classList.add('hidden');
   }
   // --- CSV (ไม่พึ่งไลบรารีภายนอก) ---
   function downloadTemplate() {
     var aoa = [
       IMPORT_HEADERS,
-      ['คณิตศาสตร์', 'ม.1', 'จำนวนเต็ม', 'ง่าย', 'พัฒนาคะแนน', '(-3) + 5 มีค่าเท่าใด', '2', '-2', '8', '-8', '', '2'],
-      ['คณิตศาสตร์', 'ม.2', 'สมการ', 'ปานกลาง', 'ข้อสอบจำลอง', 'ถ้า 2x + 3 = 11 แล้ว x มีค่าเท่าใด', '4', '5', '7', '8', '', '4'],
-      ['วิทยาศาสตร์', 'ม.1', 'พลังงาน', 'ง่าย', 'ทั้งสองแบบ', 'พลังงานมีหน่วยเป็นอะไร', 'จูล', 'เมตร', 'วินาที', 'กิโลกรัม', '', 'จูล']
+      ['คณิตศาสตร์', 'ม.1', 'จำนวนและพีชคณิต', 'จำนวนเต็ม', '2568', '1', 'ง่าย', 'พัฒนาคะแนน', '(-3) + 5 มีค่าเท่าใด', '2', '-2', '8', '-8', '', '2'],
+      ['คณิตศาสตร์', 'ม.2', 'จำนวนและพีชคณิต', 'สมการ', '2568', '1', 'ปานกลาง', 'ข้อสอบจำลอง', 'ถ้า 2x + 3 = 11 แล้ว x มีค่าเท่าใด', '4', '5', '7', '8', '', '4'],
+      ['วิทยาศาสตร์', 'ม.1', 'วิทยาศาสตร์กายภาพ', 'พลังงาน', '2568', '2', 'ง่าย', 'ทั้งสองแบบ', 'พลังงานมีหน่วยเป็นอะไร', 'จูล', 'เมตร', 'วินาที', 'กิโลกรัม', '', 'จูล']
     ];
     UI.download('แม่แบบนำเข้าข้อสอบ.csv', aoaToCSV(aoa), 'text/csv;charset=utf-8');
   }
@@ -5367,7 +5413,12 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
           '<div class="field"><label>ประเภทการสอบ</label><select id="sesType"><option>กลางภาค</option><option>ปลายภาค</option></select></div>' +
           '<div class="field"><label>เกณฑ์ผ่าน (%)</label><select id="sesPass"><option>50</option><option selected>60</option><option>70</option><option>80</option></select></div>' +
         '</div>' +
+        '<div class="field"><label>สาระสำคัญ <span class="hint">(เลือกได้หลายอัน — ไม่เลือก = ทุกสาระ)</span></label><div id="sesAreas" class="chips"></div></div>' +
         '<div class="field"><label>ประเด็นเนื้อหา <span class="hint">(เลือกได้หลายอัน — ไม่เลือก = ทั้งหมดในวิชา/ชั้นนี้)</span></label><div id="sesTopics" class="chips"></div></div>' +
+        '<div class="grid-2">' +
+          '<div class="field"><label>ดึงจากปีการศึกษา <span class="hint">(ไม่เลือก = ทุกปี)</span></label><div id="sesYears" class="chips"></div></div>' +
+          '<div class="field"><label>ดึงจากภาคเรียน <span class="hint">(ไม่เลือก = ทุกภาค)</span></label><div id="sesSems" class="chips"></div></div>' +
+        '</div>' +
         '<div class="grid-2">' +
           selField('sesCount', 'จำนวนข้อ (สุ่มจากคลัง)', counts.length ? counts : ['10', '20', '30']) +
           '<div class="field"><label>มีข้อสอบตรงเงื่อนไข</label><input id="sesAvail" readonly value="-"></div>' +
@@ -5410,33 +5461,43 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     qsa('#sesModeSeg [data-mode]').forEach(function (b) { b.classList.toggle('on', b.dataset.mode === mode); });
     if (qs('#sesTopics')) refreshTopics();   // อัปเดตจำนวนข้อสอบที่ใช้ได้ตามประเภท
   }
-  // ประเด็นที่มีอยู่จริงในวิชา/ชั้นที่เลือก + อัปเดตจำนวนข้อสอบที่ใช้ได้
-  function refreshTopics() { renderTopicChips(selectedTopics()); }
-  function renderTopicChips(selected) {
-    selected = selected || [];
-    var subject = val('sesSubject'), grade = val('sesGrade'), mode = val('sesMode') || 'practice';
-    var topicSet = {}, avail = 0;
-    DB.getQuestions().forEach(function (q) {
-      if (subject && String(q.subject || '') !== subject) return;
-      if (grade && String(q.grade || '') !== grade) return;
-      // นับเฉพาะข้อสอบที่ใช้กับโหมดนี้ได้ (ประเภทตรงกัน หรือใช้ได้ทั้งสองแบบ)
-      var cat = DB.normCategory(q.category);
-      if (cat !== 'both' && cat !== mode) return;
-      avail++;
-      if (q.topic) topicSet[q.topic] = 1;
-    });
-    var topics = Object.keys(topicSet);
-    var box = qs('#sesTopics');
-    if (!topics.length) box.innerHTML = '<span class="muted-note">ยังไม่มีประเด็นในวิชา/ชั้นนี้ (จะใช้ข้อสอบทั้งหมดที่ตรงเงื่อนไข)</span>';
-    else box.innerHTML = topics.map(function (t) {
-      var on = selected.indexOf(t) !== -1;
-      return '<label class="' + (on ? 'on' : '') + '"><input type="checkbox" class="stopic" value="' + esc(t) + '"' +
-        (on ? ' checked' : '') + ' onchange="Teacher.syncChips(this)">' + esc(t) + '</label>';
-    }).join('');
-    var av = qs('#sesAvail'); if (av) av.value = avail + ' ข้อ';
+  // เรนเดอร์ตัวเลือก สาระ/ประเด็น/ปี/ภาค ตามที่มีจริงในคลัง + อัปเดตจำนวนข้อสอบที่ใช้ได้
+  function refreshTopics() {
+    renderFacetChips(selectedAreas(), selectedTopics(), selectedYears(), selectedSems());
   }
-  function syncChips(cb) { cb.closest('label').classList.toggle('on', cb.checked); }
+  function chipHTML(cls, values, selected) {
+    return values.map(function (v) {
+      var on = selected.indexOf(v) !== -1;
+      return '<label class="' + (on ? 'on' : '') + '"><input type="checkbox" class="' + cls + '" value="' + esc(v) + '"' +
+        (on ? ' checked' : '') + ' onchange="Teacher.syncChips(this,true)">' + esc(v) + '</label>';
+    }).join('');
+  }
+  function renderFacetChips(selAreas, selTopics, selYears, selSems) {
+    var subject = val('sesSubject'), grade = val('sesGrade'), mode = val('sesMode') || 'practice';
+    var f = DB.questionFacets(subject, grade, mode);
+    var put = function (id, cls, vals, sel, emptyMsg) {
+      var box = qs('#' + id); if (!box) return;
+      box.innerHTML = vals.length ? chipHTML(cls, vals, sel || []) : '<span class="muted-note">' + emptyMsg + '</span>';
+    };
+    put('sesAreas', 'sarea', f.areas, selAreas, 'ยังไม่มีสาระสำคัญในคลังนี้');
+    put('sesTopics', 'stopic', f.topics, selTopics, 'ยังไม่มีประเด็นในวิชา/ชั้นนี้ (จะใช้ทั้งหมดที่ตรงเงื่อนไข)');
+    put('sesYears', 'syear', f.years, selYears, 'ยังไม่ระบุปีการศึกษาในคลัง');
+    put('sesSems', 'ssem', f.semesters, selSems, 'ยังไม่ระบุภาคเรียนในคลัง');
+    updateSesAvail();
+  }
+  // เผื่อการเรียกชื่อเดิม
+  function renderTopicChips(selectedTopicsArr) { renderFacetChips([], selectedTopicsArr || [], [], []); }
+  // นับข้อสอบที่จะถูกดึงจริงตามเงื่อนไขปัจจุบัน (รวมสาระ/ปี/ภาค)
+  function updateSesAvail() {
+    var built = DB.buildExam(val('sesGrade'), selectedTopics(), 9999, val('sesSubject'),
+      { mode: val('sesMode') || 'practice', areas: selectedAreas(), years: selectedYears(), semesters: selectedSems(), shuffleQuestions: false, shuffleChoices: false });
+    var av = qs('#sesAvail'); if (av) av.value = (built.ok ? built.available : 0) + ' ข้อ';
+  }
+  function syncChips(cb, recount) { cb.closest('label').classList.toggle('on', cb.checked); if (recount) updateSesAvail(); }
   function selectedTopics() { return qsa('#sesTopics .stopic:checked').map(function (c) { return c.value; }); }
+  function selectedAreas() { return qsa('#sesAreas .sarea:checked').map(function (c) { return c.value; }); }
+  function selectedYears() { return qsa('#sesYears .syear:checked').map(function (c) { return c.value; }); }
+  function selectedSems() { return qsa('#sesSems .ssem:checked').map(function (c) { return c.value; }); }
 
   function examLink(code) { return location.href.split('#')[0] + '#join=' + code; }
   // ส่งสตริงเข้า onclick="..." ได้อย่างปลอดภัย (JSON ครอบด้วย " แล้ว esc แปลงเป็น &quot;)
@@ -5505,7 +5566,8 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     var s = {
       id: val('sesId'), title: val('sesTitle'), mode: val('sesMode'), subject: val('sesSubject'),
       examType: val('sesType'), grade: val('sesGrade'),
-      topics: selectedTopics(), count: val('sesCount'), passingScore: val('sesPass'),
+      topics: selectedTopics(), poolAreas: selectedAreas(), poolYears: selectedYears(), poolSems: selectedSems(),
+      count: val('sesCount'), passingScore: val('sesPass'),
       shuffleQuestions: val('sesShufQ'), shuffleChoices: val('sesShufC'),
       academicYear: val('sesYear'), semester: val('sesSem'), durationMinutes: val('sesDur'),
       oncePerStudent: val('sesOnce'), joinCode: val('sesCode'), openAt: val('sesOpen'), closeAt: val('sesClose'), active: val('sesActive')
@@ -5574,7 +5636,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     set('sesSem', String(s.semester)); set('sesDur', s.durationMinutes || '');
     set('sesOnce', s.oncePerStudent ? 'true' : 'false'); set('sesCode', s.joinCode || '');
     set('sesOpen', s.openAt || ''); set('sesClose', s.closeAt || ''); set('sesActive', s.active ? 'true' : 'false');
-    renderTopicChips(s.topics || []);
+    renderFacetChips(s.poolAreas || [], s.topics || [], s.poolYears || [], s.poolSems || []);
     qs('#sesCancel').classList.remove('hidden');
     scrollToTop();
   }
@@ -5587,7 +5649,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
   function resetSession() {
     qs('#sesFormTitle').textContent = 'สร้างชุดสอบใหม่';
     ['sesId', 'sesTitle', 'sesDur', 'sesCode', 'sesOpen', 'sesClose'].forEach(function (i) { set(i, ''); });
-    set('sesActive', 'true'); set('sesOnce', 'false'); set('sesShufQ', 'true'); set('sesShufC', 'true'); setSesMode('practice'); renderTopicChips([]); qs('#sesCancel').classList.add('hidden');
+    set('sesActive', 'true'); set('sesOnce', 'false'); set('sesShufQ', 'true'); set('sesShufC', 'true'); setSesMode('practice'); renderFacetChips([], [], [], []); qs('#sesCancel').classList.add('hidden');
   }
 
   /* =========================================================================
@@ -5617,6 +5679,24 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
         '<div class="field"><label>จำนวนข้อที่ให้เลือก <span class="hint">(คั่นด้วยจุลภาค)</span></label><input id="cfgCounts" value="' + esc((c.allowedCounts || []).join(', ')) + '"></div>' +
         '<label class="switch-line"><input type="checkbox" id="cfgSelfReg"' + (c.allowStudentSelfRegister ? ' checked' : '') + '> อนุญาตให้นักเรียนสมัครบัญชีเองได้</label>' +
         '<button class="btn btn-primary" style="margin-top:12px" onclick="Teacher.saveSettings()">บันทึกการตั้งค่า</button>' +
+      '</div>' +
+      // ---- ปรับแต่งหน้าเว็บ (ข้อความ & สี) ----
+      '<div class="card"><h2 style="font-size:1.15rem">ปรับแต่งหน้าเว็บ (ข้อความ & สี)</h2>' +
+        '<p class="card-lead">แก้ชื่อแอป ข้อความต่าง ๆ และสีหลักของระบบได้เอง (เว้นว่าง = ใช้ค่าเดิม)</p>' +
+        '<div class="grid-2">' +
+          '<div class="field"><label>ชื่อแอป</label><input id="cfgAppName" value="' + esc(c.appName || '') + '" placeholder="EX-Elevate"></div>' +
+          '<div class="field"><label>คำบรรยายใต้ชื่อ</label><input id="cfgBrandSub" value="' + esc(c.brandSub || '') + '" placeholder="ระบบพัฒนาคะแนนข้อสอบ"></div>' +
+        '</div>' +
+        '<div class="field"><label>ป้ายเล็กบนหน้าแรก</label><input id="cfgHeroKicker" value="' + esc(c.heroKicker || '') + '" placeholder="ฝึกทำข้อสอบเพื่อพัฒนาคะแนน"></div>' +
+        '<div class="field"><label>หัวข้อใหญ่หน้าแรก <span class="hint">(ขึ้นบรรทัดใหม่ด้วยการเว้นบรรทัด)</span></label><textarea id="cfgHeroTitle" rows="2" placeholder="เลือกสิ่งที่อยากทำวันนี้">' + esc(c.heroTitle || '') + '</textarea></div>' +
+        '<div class="field"><label>คำโปรยหน้าแรก</label><textarea id="cfgHeroSub" rows="2" placeholder="เลือกได้จากหน้านี้เลย ...">' + esc(c.heroSub || '') + '</textarea></div>' +
+        '<div class="field"><label>ข้อความท้ายหน้า</label><input id="cfgFooter" value="' + esc(c.footerText || '') + '" placeholder="EX-Elevate · ทำงานในเครื่อง ..."></div>' +
+        '<div class="field"><label>ข้อความลิขสิทธิ์</label><input id="cfgCopyright" value="' + esc(c.copyrightText || '') + '" placeholder="© 2568 EX-Elevate · ..."></div>' +
+        '<div class="grid-2">' +
+          '<div class="field"><label>สีหลักของระบบ</label><input type="color" id="cfgBrandColor" value="' + esc(c.brandColor || '#2fac78') + '" style="height:46px;padding:4px"></div>' +
+          '<div class="field" style="display:flex;align-items:flex-end"><button class="btn btn-ghost btn-block" onclick="Teacher.resetBrandColor()">คืนค่าสีเริ่มต้น</button></div>' +
+        '</div>' +
+        '<button class="btn btn-primary" style="margin-top:12px" onclick="Teacher.saveCustomize()">บันทึกการปรับแต่ง</button>' +
       '</div>';
     set('cfgSem', String(c.semester));
     renderAreaMap();
@@ -5659,6 +5739,22 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     });
     UI.toast('บันทึกการตั้งค่าแล้ว');
   }
+  // บันทึกการปรับแต่งหน้าเว็บ (ข้อความ/สี) แล้วนำไปใช้ทันที
+  function saveCustomize() {
+    DB.saveSettings({
+      appName: val('cfgAppName').trim(),
+      brandSub: val('cfgBrandSub').trim(),
+      heroKicker: val('cfgHeroKicker').trim(),
+      heroTitle: val('cfgHeroTitle'),
+      heroSub: val('cfgHeroSub'),
+      footerText: val('cfgFooter').trim(),
+      copyrightText: val('cfgCopyright').trim(),
+      brandColor: val('cfgBrandColor').trim()
+    });
+    if (App && App.applyBranding) App.applyBranding();
+    UI.toast('บันทึกการปรับแต่งแล้ว');
+  }
+  function resetBrandColor() { set('cfgBrandColor', '#2fac78'); }
 
   /* =========================================================================
    * ข้อมูลและระบบ (รหัสผ่าน / สำรอง / กู้คืน / ล้าง)
@@ -6000,7 +6096,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     saveSession: saveSession, editSession: editSession, deleteSession: deleteSession, toggleSession: toggleSession,
     shareSession: shareSession, copyLink: copyLink, copyAllOpenLinks: copyAllOpenLinks, liveTick: liveTick,
     resetSession: resetSession, syncChips: syncChips, setSesMode: setSesMode, refreshTopics: refreshTopics,
-    saveSettings: saveSettings, renderAreaMap: renderAreaMap, changePassword: changePassword, backup: backup, restore: restore, resetAll: resetAll,
+    saveSettings: saveSettings, saveCustomize: saveCustomize, resetBrandColor: resetBrandColor, renderAreaMap: renderAreaMap, changePassword: changePassword, backup: backup, restore: restore, resetAll: resetAll,
     addUser: addUser, approveUser: approveUser, toggleRole: toggleRole, resetUserPw: resetUserPw, removeUser: removeUser,
     addAccount: addAccount, resetPin: resetPin, removeAccount: removeAccount, exportDash: exportDash
   };
@@ -6056,27 +6152,75 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     return false;
   }
 
-  var App = { show: show, go: go, goStudent: goStudent, homeJoin: homeJoin };
+  // ---- ปรับแต่งแบรนด์/ข้อความ/สี ตามการตั้งค่าของผู้ดูแล ----
+  function shade(hex, pct) {
+    hex = String(hex || '').replace('#', '');
+    if (hex.length !== 6) return '';
+    var r = parseInt(hex.slice(0, 2), 16), g = parseInt(hex.slice(2, 4), 16), b = parseInt(hex.slice(4, 6), 16);
+    var f = function (v) { return Math.max(0, Math.min(255, Math.round(v + (pct < 0 ? v * pct : (255 - v) * pct)))); };
+    var h = function (v) { return ('0' + v.toString(16)).slice(-2); };
+    return '#' + h(f(r)) + h(f(g)) + h(f(b));
+  }
+  function setText(sel, txt, allowBreaks) {
+    var el = qs(sel); if (!el || txt == null || txt === '') return;
+    if (allowBreaks) el.innerHTML = String(txt).split('\n').map(function (s) {
+      return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }).join('<br>');
+    else el.textContent = txt;
+  }
+  function applyBranding() {
+    var c = DB.getSettings() || {};
+    if (c.appName) { document.title = c.appName; setText('.brand-name', c.appName); }
+    setText('.brand-sub', c.brandSub);
+    setText('#heroKicker', c.heroKicker ? ('● ' + String(c.heroKicker).replace(/^●\s*/, '')) : '');
+    setText('#heroTitle', c.heroTitle, true);
+    setText('#heroSub', c.heroSub, true);
+    setText('.foot-ver', c.footerText);
+    setText('.copyright', c.copyrightText);
+    var col = c.brandColor;
+    var root = document.documentElement;
+    if (col && /^#[0-9a-fA-F]{6}$/.test(col)) {
+      root.style.setProperty('--brand', col);
+      root.style.setProperty('--brand-strong', shade(col, -0.18));
+      root.style.setProperty('--ok', col);
+      root.style.setProperty('--brand-tint', col + '22');
+    } else {
+      ['--brand', '--brand-strong', '--ok', '--brand-tint'].forEach(function (k) { root.style.removeProperty(k); });
+    }
+  }
+
+  var App = { show: show, go: go, goStudent: goStudent, homeJoin: homeJoin, applyBranding: applyBranding };
   global.App = App;
 
   // ---- ป้องกันการคัดลอก/เปิดเครื่องมือพัฒนา (ตัวช่วยยับยั้ง — กันผู้ใช้ทั่วไป) ----
   function installGuard() {
+    var isField = function (t) { return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable); };
     // ปิดคลิกขวา
     document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, { capture: true });
-    // ปิดคีย์ลัดเปิด DevTools / ดูซอร์ส
+    // ปิดการคัดลอก/ตัดเนื้อหา (ยกเว้นในช่องกรอก) — กันก็อปเนื้อหา/โค้ด
+    ['copy', 'cut'].forEach(function (ev) {
+      document.addEventListener(ev, function (e) { if (!isField(e.target)) { e.preventDefault(); } }, { capture: true });
+    });
+    // กันการลากเลือกข้อความนอกช่องกรอก
+    document.addEventListener('selectstart', function (e) { if (!isField(e.target)) e.preventDefault(); }, { capture: true });
+    document.addEventListener('dragstart', function (e) { e.preventDefault(); }, { capture: true });
+    // ปิดคีย์ลัดเปิด DevTools / ดูซอร์ส / บันทึก / คัดลอกทั้งหน้า
     document.addEventListener('keydown', function (e) {
       var k = (e.key || '').toLowerCase();
+      var mod = e.ctrlKey || e.metaKey;
       var block =
         e.key === 'F12' ||
-        ((e.ctrlKey || e.metaKey) && e.shiftKey && (k === 'i' || k === 'j' || k === 'c')) ||
-        ((e.ctrlKey || e.metaKey) && (k === 'u')) ||   // view-source
-        ((e.ctrlKey || e.metaKey) && (k === 's'));      // save page
+        (mod && e.shiftKey && (k === 'i' || k === 'j' || k === 'c')) ||
+        (mod && (k === 'u')) ||   // view-source
+        (mod && (k === 's')) ||   // save page
+        (mod && (k === 'a') && !isField(e.target));  // select-all นอกช่องกรอก
       if (block) { e.preventDefault(); e.stopPropagation(); return false; }
     }, { capture: true });
   }
 
   document.addEventListener('DOMContentLoaded', function () {
     installGuard();
+    applyBranding();
     // ธีมเริ่มต้น
     UI.applyTheme(DB.getSettings().theme);
 
