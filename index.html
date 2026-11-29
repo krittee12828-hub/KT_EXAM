@@ -735,6 +735,31 @@ code { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; background
   font-size: .92rem; text-align: center;
 }
 
+/* ลิขสิทธิ์ท้ายหน้า */
+.copyright {
+  text-align: center; padding: 20px 16px 28px; margin-top: 10px;
+  font-size: .8rem; color: var(--muted); line-height: 1.6;
+  border-top: 1px solid var(--line);
+}
+/* กันการลากเลือกข้อความข้อสอบ (ตัวช่วยยับยั้ง) */
+#screen-exam .q-card, #screen-exam .choices, #screen-exam .q-text {
+  -webkit-user-select: none; -moz-user-select: none; user-select: none;
+}
+
+/* ป้าย "อัปเดตสด" (real-time) */
+.live-badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: .72rem; font-weight: 600; color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+  border-radius: 999px; padding: 2px 9px; vertical-align: middle; margin-left: 6px;
+}
+.live-dot {
+  width: 7px; height: 7px; border-radius: 50%; background: var(--ok);
+  animation: livePulse 1.6s ease-in-out infinite;
+}
+@keyframes livePulse { 0%,100%{opacity:1;transform:scale(1);} 50%{opacity:.35;transform:scale(.75);} }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
+
 </style>
   </head>
 <body>
@@ -830,23 +855,14 @@ code { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; background
       <div class="card">
         <div id="stIdentity" class="identity"></div>
 
-        <div class="field" style="margin-top:18px">
-          <label>โหมดการสอบ</label>
-          <div class="segmented" id="stModeSeg" role="tablist">
-            <button type="button" class="seg on" data-mode="practice" role="tab" onclick="Student.setMode('practice')">
-              <span class="seg-ic">📈</span><span class="seg-tx"><b>พัฒนาคะแนน</b><small>ทำซ้ำได้ ไต่คะแนน รับเกียรติบัตร</small></span>
-            </button>
-            <button type="button" class="seg" data-mode="mock" role="tab" onclick="Student.setMode('mock')">
-              <span class="seg-ic">📝</span><span class="seg-tx"><b>ข้อสอบจำลอง</b><small>จำลองสนามจริง ออกใบรายงานผล</small></span>
-            </button>
-          </div>
-        </div>
+        <h3 style="margin:18px 0 4px;font-size:1.05rem">รอบสอบที่เปิดอยู่ <span class="live-badge"><span class="live-dot"></span>อัปเดตสด</span></h3>
+        <p class="hint" style="margin:0 0 12px">เลือกข้อสอบที่ต้องการทำ (มีทั้งพัฒนาคะแนนและข้อสอบจำลอง) หรือกรอกรหัส/เปิดลิงก์จากครู</p>
 
         <div class="grid-2">
           <div class="field"><label>วิชา</label><select id="stSubject" onchange="Student.filterChanged()"></select></div>
           <div class="field"><label>ภาคเรียน</label><select id="stSemester" onchange="Student.filterChanged()"></select></div>
         </div>
-        <div class="field"><label>รอบสอบที่เปิดอยู่</label><select id="stSession"></select></div>
+        <div class="field"><label>เลือกรอบสอบ</label><select id="stSession"></select></div>
         <div id="stSessionNote" style="margin-bottom:18px"></div>
         <button class="btn btn-primary btn-block" id="stStartBtn" onclick="Student.start()">เริ่มทำข้อสอบ</button>
 
@@ -857,6 +873,12 @@ code { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; background
             <button class="btn btn-ghost" onclick="Student.joinByCode()">เข้าห้องสอบ</button>
           </div>
         </div>
+      </div>
+
+      <div class="card" id="stProgressCard" style="display:none">
+        <h3 style="margin:0 0 4px;font-size:1.05rem">ความก้าวหน้าของฉัน <span class="live-badge"><span class="live-dot"></span>อัปเดตสด</span></h3>
+        <div class="stats" id="stProgressStats" style="margin:12px 0"></div>
+        <div id="stHistory"></div>
       </div>
     </div>
   </section>
@@ -956,6 +978,10 @@ code { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; background
       </main>
     </div>
   </section>
+
+  <footer class="copyright">
+    © 2568 ระบบพัฒนาคะแนนข้อสอบ · พัฒนาโดย กฤตธี โอบอ้อม — สงวนลิขสิทธิ์ตามกฎหมาย ห้ามคัดลอกหรือดัดแปลงโดยไม่ได้รับอนุญาต
+  </footer>
 
   <!-- Scripts -->
   <script>
@@ -3299,7 +3325,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
       timePerQuestion: 60,
       subjects: ['คณิตศาสตร์', 'วิทยาศาสตร์', 'ภาษาไทย', 'ภาษาอังกฤษ', 'สังคมศึกษา'],
       grades: ['ม.1', 'ม.2', 'ม.3', 'ม.4', 'ม.5', 'ม.6'],
-      rooms: ['1', '2', '3', '4', '5', '6', '7', '8'],
+      rooms: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14'],
       learningAreas: DEFAULT_AREAS.slice(),
       // แมปวิชา -> กลุ่มสาระ
       subjectAreas: {
@@ -3363,7 +3389,11 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     if (!data.users || !data.users.length) { seedAdmin(data); save(data); }
     return data;
   }
-  function save(data) { localStorage.setItem(KEY, JSON.stringify(data)); }
+  function save(data) {
+    localStorage.setItem(KEY, JSON.stringify(data));
+    // แจ้งส่วนอื่นในแท็บเดียวกันว่าข้อมูลเปลี่ยน (ข้ามแท็บใช้ event 'storage' อัตโนมัติ)
+    try { window.dispatchEvent(new CustomEvent('examdata:changed')); } catch (e) {}
+  }
 
   // สร้างบัญชีผู้ดูแลเริ่มต้นจากรหัสในตั้งค่า
   function seedAdmin(data) {
@@ -3815,6 +3845,18 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
       });
       list.sort(function (a, b) { return new Date(b.timestamp) - new Date(a.timestamp); });
       return list;
+    },
+    // ผลสอบของนักเรียนคนหนึ่ง (ล่าสุดก่อน) + สรุปความก้าวหน้า
+    getMyResults: function (studentUserId, limit) {
+      if (!studentUserId) return { list: [], count: 0, best: 0, last: 0, passed: 0 };
+      var list = this.getLogs({ studentUserId: studentUserId });
+      var best = 0, passed = 0;
+      list.forEach(function (r) { if (r.percent > best) best = r.percent; if (r.status === 'ผ่าน') passed++; });
+      return {
+        list: limit ? list.slice(0, limit) : list,
+        count: list.length, best: best, passed: passed,
+        last: list.length ? list[0].percent : 0
+      };
     },
     getAttemptDetails: function (attemptId) {
       return load().details.filter(function (x) { return x.attemptId === attemptId; });
@@ -4511,10 +4553,10 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     qs('#stIdentity').innerHTML =
       '<div class="identity-row"><div class="identity-av">' + esc((a.name || '?').charAt(0)) + '</div>' +
         '<div class="identity-info"><b>' + esc(a.name) + '</b>' +
-        '<span>เลขที่ ' + esc(a.number) + ' · ' + esc(a.grade) + (a.room ? ('/' + esc(a.room)) : '') + ' · รหัส ' + esc(a.code) + '</span></div>' +
+        '<span>เลขที่ ' + esc(a.number || '-') + ' · ' + esc(a.grade) + (a.room ? ('/' + esc(a.room)) : '') + ' · ' + esc(a.email || '') + '</span></div>' +
         '<button class="link-btn" onclick="Student.logout()">ออกจากระบบ</button></div>';
-    paintModeSeg();
     renderSessionList();
+    renderMyProgress();
     // ถ้ามีรหัสเข้าห้องค้างอยู่ (จากหน้าแรก/ลิงก์) ให้เข้าห้องทันที
     if (state.pendingJoin) { var c = state.pendingJoin; state.pendingJoin = ''; joinByCode(c); }
   }
@@ -4545,10 +4587,11 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
 
   // แสดงรายการรอบสอบตามโหมด + วิชา + ภาคเรียน
   function renderSessionList(keepFilters) {
-    var openOfMode = DB.getOpenSessions().filter(function (s) { return s.mode === state.mode; });
-    if (!keepFilters) fillFilters(openOfMode);
+    // แสดงรอบสอบที่ "เปิดอยู่" ทั้งหมด (ทั้งพัฒนาคะแนนและข้อสอบจำลอง) ในลิสต์เดียว
+    var openAll = DB.getOpenSessions();
+    if (!keepFilters) fillFilters(openAll);
     var fSubj = val('stSubject'), fSem = val('stSemester');
-    var sessions = openOfMode.filter(function (s) {
+    var sessions = openAll.filter(function (s) {
       if (fSubj && fSubj !== 'ทั้งหมด' && s.subject !== fSubj) return false;
       if (fSem && fSem !== 'ทั้งหมด' && String(s.semester) !== fSem) return false;
       return true;
@@ -4557,23 +4600,23 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     var sel = qs('#stSession');
     sel.innerHTML = '';
     var startBtn = qs('#stStartBtn');
-    var label = state.mode === 'mock' ? 'ข้อสอบจำลอง' : 'พัฒนาคะแนน';
 
     if (!sessions.length) {
-      sel.innerHTML = '<option value="">— ไม่พบรอบสอบที่ตรงเงื่อนไข —</option>';
+      sel.innerHTML = '<option value="">— ไม่พบรอบสอบที่เปิดอยู่ —</option>';
       startBtn.disabled = true;
       qs('#stSessionNote').innerHTML =
-        '<div class="empty"><div class="em-ic">🗓️</div><div class="em-t">ไม่พบรอบ' + esc(label) + 'ที่เปิดอยู่</div>' +
-        '<p>ลองเปลี่ยนวิชา/ภาคเรียน สลับโหมดด้านบน หรือใช้รหัสเข้าห้องสอบจากครู</p>' +
+        '<div class="empty"><div class="em-ic">🗓️</div><div class="em-t">ยังไม่มีรอบสอบที่เปิดอยู่ตอนนี้</div>' +
+        '<p>ลองเปลี่ยนวิชา/ภาคเรียน ใช้รหัสเข้าห้องสอบจากครู หรือเปิดลิงก์ที่ครูส่งให้</p>' +
         '<button class="btn btn-ghost btn-sm" style="margin-top:10px" onclick="Student.refresh()">โหลดรายการใหม่</button></div>';
       return;
     }
     startBtn.disabled = false;
     sessions.forEach(function (s) {
       state.openMap[s.id] = s;
+      var tag = s.mode === 'mock' ? '[ข้อสอบจำลอง] ' : '[พัฒนาคะแนน] ';
       var o = document.createElement('option');
       o.value = s.id;
-      o.textContent = s.title + (s.subject ? (' · ' + s.subject) : '') + ' · ' + s.grade;
+      o.textContent = tag + s.title + (s.subject ? (' · ' + s.subject) : '') + ' · ' + s.grade;
       sel.appendChild(o);
     });
     sel.onchange = renderSessionNote;
@@ -4842,9 +4885,49 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
   function val(id) { var e = qs('#' + id); return e ? String(e.value).trim() : ''; }
   function refresh() { if (Auth.isStudent()) openPick(); else openAuth(); }
 
+  // แผงความก้าวหน้าของนักเรียน (คะแนนล่าสุด/ดีที่สุด + ประวัติการสอบ) — หัวใจของการ "พัฒนาคะแนน"
+  function renderMyProgress() {
+    var card = qs('#stProgressCard'); if (!card) return;
+    var a = Auth.student() || {};
+    var r = DB.getMyResults(a.studentUserId, 8);
+    if (!r.count) { card.style.display = 'none'; return; }
+    card.style.display = '';
+    qs('#stProgressStats').innerHTML =
+      ptile(r.count, 'ครั้งที่สอบ') +
+      ptile(r.last + '%', 'คะแนนล่าสุด') +
+      ptile(r.best + '%', 'ดีที่สุด', true) +
+      ptile(r.passed, 'ผ่านเกณฑ์');
+    qs('#stHistory').innerHTML =
+      '<div class="table-wrap"><table><thead><tr><th>รอบสอบ</th><th>วิชา</th><th>คะแนน</th><th>ผล</th><th>เมื่อ</th></tr></thead><tbody>' +
+      r.list.map(function (x) {
+        var pill = x.status === 'ผ่าน' ? '<span class="pill pass">ผ่าน</span>' : '<span class="pill fail">ไม่ผ่าน</span>';
+        return '<tr><td>' + esc(x.session || '-') + '</td><td>' + esc(x.subject || '-') + '</td>' +
+          '<td>' + x.score + '/' + x.total + ' (' + x.percent + '%)</td><td>' + pill + '</td>' +
+          '<td>' + esc(DB.fmtThai ? DB.fmtThai(x.timestamp) : new Date(x.timestamp).toLocaleString('th-TH')) + '</td></tr>';
+      }).join('') +
+      '</tbody></table></div>';
+  }
+  function ptile(v, label, accent) {
+    return '<div class="tile' + (accent ? ' accent' : '') + '"><div class="n">' + esc(v) + '</div><div class="l">' + esc(label) + '</div></div>';
+  }
+
+  // อัปเดตรายการรอบสอบแบบ real-time: รีเฟรชเฉพาะเมื่อชุดที่เปิดอยู่เปลี่ยนไปจริง ๆ
+  // และเฉพาะตอนที่นักเรียนอยู่หน้าเลือกรอบสอบ (ไม่รบกวนระหว่างทำข้อสอบ)
+  function openSig() {
+    return DB.getOpenSessions().map(function (s) { return s.id + ':' + s.status; }).join('|');
+  }
+  function liveTick() {
+    if (!Auth.isStudent()) return;
+    var picking = qs('#screen-student') && qs('#screen-student').classList.contains('active');
+    if (!picking) { state._sig = openSig(); return; }
+    var sig = openSig();
+    if (sig !== state._sig) { state._sig = sig; renderSessionList(true); }
+    renderMyProgress();
+  }
+
   global.Student = {
     open: open, openWithJoin: openWithJoin, refresh: refresh, authTab: authTab, login: login, register: register,
-    submitAuth: submitAuth, afterRegister: afterRegister, logout: logout, filterChanged: filterChanged, joinByCode: joinByCode,
+    submitAuth: submitAuth, afterRegister: afterRegister, logout: logout, filterChanged: filterChanged, joinByCode: joinByCode, liveTick: liveTick,
     setMode: setMode, start: start, pick: pick, keyPick: keyPick, confirmSubmit: confirmSubmit,
     certificate: certificate, review: review, retry: retry, print: function () { window.print(); }
   };
@@ -4976,6 +5059,27 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
   }
 
   function currentOwner() { var u = Auth.staff() || {}; return { id: u.id || '', name: u.name || '' }; }
+
+  // อัปเดตแบบ real-time ให้ฝั่งครู/ผู้ดูแล โดยไม่รบกวนฟอร์มที่กำลังกรอกหรือหน้าต่างที่เปิดอยู่
+  var _teacherSig = '';
+  function teacherSig() {
+    return DB.getSessions().map(function (s) { return s.id + ':' + s.status + ':' + s.active; }).join('|') +
+      '#q' + DB.getQuestions().length + '#a' + DB.getLogs({}).length + '#u' + DB.listUsers().length + '#s' + DB.listStudentUsers().length;
+  }
+  function liveTick() {
+    if (!Auth.staff()) return;
+    if (qs('#activeModal')) return;              // กำลังเปิดหน้าต่าง — ไม่รีเฟรช
+    var shell = qs('#teacherShell');
+    if (!shell || shell.classList.contains('hidden')) return;
+    var sig = teacherSig();
+    if (sig === _teacherSig) return;
+    _teacherSig = sig;
+    var active = (qsa('.panel.active')[0] || {}).id || '';
+    // รีเฟรชเฉพาะแผงที่อ่านข้อมูล (ไม่แตะฟอร์มที่กำลังกรอก)
+    if (active === 'panel-sessions') loadSessions();         // อัปเดตลิงก์ที่เปิดอยู่ + ตารางชุดสอบ
+    else if (active === 'panel-dash') loadDash();            // อัปเดตแดชบอร์ด/กราฟ (คงค่าตัวกรอง)
+    else if (active === 'panel-overview') { if (typeof loadOverview === 'function') loadOverview(); }
+  }
 
   /* =========================================================================
    * ภาพรวม + ผลการสอบ
@@ -5255,7 +5359,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
           '<button class="btn btn-ghost hidden" id="sesCancel" onclick="Teacher.resetSession()">ยกเลิกแก้ไข</button></div>' +
       '</div>' +
       '<div class="card"><div class="btn-row" style="justify-content:space-between;align-items:center;margin-bottom:6px">' +
-        '<h2 style="font-size:1.15rem">🔗 ลิงก์ข้อสอบที่เปิดอยู่</h2>' +
+        '<h2 style="font-size:1.15rem">🔗 ลิงก์ข้อสอบที่เปิดอยู่ <span class="live-badge"><span class="live-dot"></span>อัปเดตสด</span></h2>' +
         '<button class="btn btn-ghost btn-sm" onclick="Teacher.copyAllOpenLinks()">คัดลอกลิงก์ทั้งหมด</button></div>' +
         '<p class="hint" style="margin:-2px 0 12px">เฉพาะชุดที่กำลัง “เปิดสอบ” อยู่ตอนนี้ — ส่งลิงก์หรือ QR ให้นักเรียนเข้าทำข้อสอบได้ทันที</p>' +
         '<div id="openLinks"></div></div>' +
@@ -5468,6 +5572,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
       '</div>' +
       '<div class="card"><h2 style="font-size:1.15rem">ค่าตั้งต้นทั่วไป</h2>' +
         '<div class="field"><label>ชื่อโรงเรียน <span class="hint">(แสดงบนเกียรติบัตร/ใบรายงานผล)</span></label><input id="cfgSchool" value="' + esc(c.schoolName || '') + '" placeholder="เช่น โรงเรียนตัวอย่างวิทยา"></div>' +
+        '<div class="field"><label>โดเมนอีเมลนักเรียน <span class="hint">(นักเรียนต้องใช้อีเมลโดเมนนี้เท่านั้น)</span></label><input id="cfgEmailDomain" value="' + esc(c.studentEmailDomain || 'promma.ac.th') + '" placeholder="promma.ac.th"></div>' +
         '<div class="grid-2"><div class="field"><label>ปีการศึกษา</label><input id="cfgYear" value="' + esc(c.academicYear) + '"></div>' +
           '<div class="field"><label>ภาคเรียน</label><select id="cfgSem"><option>1</option><option>2</option></select></div></div>' +
         '<div class="grid-2"><div class="field"><label>เกณฑ์ผ่านเริ่มต้น (%)</label><input type="number" id="cfgPass" value="' + esc(c.passingScore) + '"></div>' +
@@ -5504,6 +5609,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     qsa('#areaMap select').forEach(function (sel) { if (sel.value) map[sel.dataset.subj] = sel.value; });
     DB.saveSettings({
       schoolName: val('cfgSchool'),
+      studentEmailDomain: (val('cfgEmailDomain') || 'promma.ac.th').replace(/^@/, '').trim() || 'promma.ac.th',
       academicYear: val('cfgYear'), semester: val('cfgSem'),
       passingScore: Number(val('cfgPass')) || 60, timePerQuestion: Number(val('cfgTime')) || 60,
       allowedCounts: counts.length ? counts : [10, 20, 30, 40, 50],
@@ -5855,7 +5961,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     saveQuestion: saveQuestion, editQuestion: editQuestion, deleteQuestion: deleteQuestion, resetQuestion: resetQuestion, loadQuestions: loadQuestions,
     downloadTemplate: downloadTemplate, previewExcel: previewExcel, doImport: doImport,
     saveSession: saveSession, editSession: editSession, deleteSession: deleteSession, toggleSession: toggleSession,
-    shareSession: shareSession, copyLink: copyLink, copyAllOpenLinks: copyAllOpenLinks,
+    shareSession: shareSession, copyLink: copyLink, copyAllOpenLinks: copyAllOpenLinks, liveTick: liveTick,
     resetSession: resetSession, syncChips: syncChips, setSesMode: setSesMode, refreshTopics: refreshTopics,
     saveSettings: saveSettings, renderAreaMap: renderAreaMap, changePassword: changePassword, backup: backup, restore: restore, resetAll: resetAll,
     addUser: addUser, approveUser: approveUser, toggleRole: toggleRole, resetUserPw: resetUserPw, removeUser: removeUser,
@@ -5916,7 +6022,24 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
   var App = { show: show, go: go, goStudent: goStudent, homeJoin: homeJoin };
   global.App = App;
 
+  // ---- ป้องกันการคัดลอก/เปิดเครื่องมือพัฒนา (ตัวช่วยยับยั้ง — กันผู้ใช้ทั่วไป) ----
+  function installGuard() {
+    // ปิดคลิกขวา
+    document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, { capture: true });
+    // ปิดคีย์ลัดเปิด DevTools / ดูซอร์ส
+    document.addEventListener('keydown', function (e) {
+      var k = (e.key || '').toLowerCase();
+      var block =
+        e.key === 'F12' ||
+        ((e.ctrlKey || e.metaKey) && e.shiftKey && (k === 'i' || k === 'j' || k === 'c')) ||
+        ((e.ctrlKey || e.metaKey) && (k === 'u')) ||   // view-source
+        ((e.ctrlKey || e.metaKey) && (k === 's'));      // save page
+      if (block) { e.preventDefault(); e.stopPropagation(); return false; }
+    }, { capture: true });
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
+    installGuard();
     // ธีมเริ่มต้น
     UI.applyTheme(DB.getSettings().theme);
 
@@ -5932,6 +6055,17 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
 
     // รองรับการวางลิงก์ #join=... ในแท็บที่เปิดอยู่แล้ว
     window.addEventListener('hashchange', function () { handleJoinHash(); });
+
+    // ---- อัปเดตแบบ real-time ----
+    // 1) ซิงก์ข้ามแท็บ/หน้าต่างบนเครื่องเดียวกัน (ครูเปิดสอบอีกแท็บ → นักเรียนเห็นทันที)
+    // 2) ตามเวลาเปิด-ปิดสอบที่ตั้งไว้ (ทุก ~15 วินาที ให้สถานะอัปเดตเอง)
+    function liveRefresh() {
+      try { if (global.Student && Student.liveTick) Student.liveTick(); } catch (e) {}
+      try { if (global.Teacher && Teacher.liveTick) Teacher.liveTick(); } catch (e) {}
+    }
+    window.addEventListener('storage', function (e) { if (!e.key || e.key === 'exam_system_v1') liveRefresh(); });
+    window.addEventListener('examdata:changed', liveRefresh);
+    setInterval(liveRefresh, 15000);
   });
 })(window);
 
