@@ -811,6 +811,13 @@ input, select, textarea { max-width: 100%; }
   .topbar, header .wrap { padding-left: 12px; padding-right: 12px; }
 }
 
+/* ดึงข้อสอบจาก Google Sheet — รายการชีตที่บันทึกไว้ */
+.gs-saved { margin-top: 12px; }
+.gs-saved-t { font-size: .85rem; color: var(--muted); margin-bottom: 6px; }
+.gs-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--line);
+  border-radius: 8px; margin-bottom: 6px; background: var(--surface-2); }
+.gs-item .gs-url { flex: 1; min-width: 0; font-size: .82rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 </style>
   </head>
 <body>
@@ -5654,6 +5661,58 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     });
   }
 
+  // ---- ดึงข้อสอบจากลิงก์ Google Sheet (ไม่ต้องล็อกอิน ใช้ลิงก์เผยแพร่/แชร์สาธารณะ) ----
+  // แปลงลิงก์ชีตให้เป็น URL ที่ดึง CSV ได้ (รองรับ: เผยแพร่ CSV, ลิงก์แชร์ปกติ, ลิงก์ export)
+  function sheetCsvUrl(url) {
+    url = String(url || '').trim();
+    if (/output=csv|tqx=out:csv|format=csv/.test(url)) return url;                 // เป็น CSV อยู่แล้ว
+    var pub = url.match(/\/spreadsheets\/d\/e\/([^/]+)\/pub/);                      // เผยแพร่ไปยังเว็บ
+    if (pub) return url.split('#')[0].split('?')[0] + '?output=csv';
+    var m = url.match(/\/spreadsheets\/d\/([a-zA-Z0-9\-_]+)/);                      // ลิงก์แชร์ปกติ
+    if (m) { var gid = (url.match(/[#&?]gid=([0-9]+)/) || [])[1] || '0';
+      return 'https://docs.google.com/spreadsheets/d/' + m[1] + '/gviz/tq?tqx=out:csv&gid=' + gid; }
+    return url;
+  }
+  var GS_KEY = 'gs_sheets_v1';
+  function savedSheets() { try { return JSON.parse(localStorage.getItem(GS_KEY) || '[]'); } catch (e) { return []; } }
+  function rememberSheet(url, added) {
+    var list = savedSheets().filter(function (x) { return x.url !== url; });
+    list.unshift({ url: url, added: added, when: new Date().toISOString() });
+    try { localStorage.setItem(GS_KEY, JSON.stringify(list.slice(0, 8))); } catch (e) {}
+  }
+  function renderSavedSheets() {
+    var el = qs('#gsSaved'); if (!el) return;
+    var list = savedSheets();
+    if (!list.length) { el.innerHTML = ''; return; }
+    el.innerHTML = '<div class="gs-saved-t">ชีตที่เคยดึง (กดเพื่อซิงก์อีกครั้ง)</div>' + list.map(function (x) {
+      return '<div class="gs-item"><span class="gs-url" title="' + esc(x.url) + '">' + esc(x.url.slice(0, 54)) + (x.url.length > 54 ? '…' : '') + '</span>' +
+        '<button class="btn btn-ghost btn-sm" onclick="Teacher.syncSheet(' + jsAttr(x.url) + ')">ซิงก์</button>' +
+        '<button class="btn btn-ghost btn-sm" onclick="Teacher.forgetSheet(' + jsAttr(x.url) + ')">ลบ</button></div>';
+    }).join('');
+  }
+  function doSheetImport(url) {
+    if (!url) { UI.toast('วางลิงก์ Google Sheet ก่อน', 'err'); return; }
+    var csv = sheetCsvUrl(url);
+    UI.toast('กำลังดึงข้อมูลจาก Google Sheet...');
+    fetch(csv, { redirect: 'follow' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+      .then(function (text) {
+        if (/<html/i.test(text)) throw new Error('ชีตยังไม่เปิดสาธารณะ (แชร์ “ทุกคนที่มีลิงก์” หรือเผยแพร่เป็น CSV)');
+        var rows = csvToObjects(text);
+        if (!rows.length) { UI.toast('ไม่พบข้อมูลในชีต', 'err'); return; }
+        var res = DB.importQuestions(rows, currentOwner());
+        rememberSheet(url, res.added);
+        UI.toast('ดึงเข้าคลัง ' + res.added + ' ข้อจาก Google Sheet');
+        loadQuestions(); renderSavedSheets();
+      })
+      .catch(function (e) { UI.toast('ดึงข้อมูลไม่ได้: ' + e.message, 'err'); });
+  }
+  function importFromSheet() { doSheetImport(val('gsUrl').trim()); }
+  function syncSheet(url) { doSheetImport(url); }
+  function forgetSheet(url) {
+    try { localStorage.setItem(GS_KEY, JSON.stringify(savedSheets().filter(function (x) { return x.url !== url; }))); } catch (e) {}
+    renderSavedSheets();
+  }
+
   /* =========================================================================
    * คลังข้อสอบ + นำเข้า Excel
    * ====================================================================== */
@@ -5662,10 +5721,16 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     var subjects = (cfg.subjects || []).slice();
     var grades = (cfg.grades || []).slice();
     qs('#panel-questions').innerHTML =
-      head('คลังข้อสอบ', 'เพิ่ม แก้ไข ลบ และนำเข้าข้อสอบจากไฟล์ CSV') +
-      '<div class="cloud-bar"><span id="cloudStatus">☁️ ใช้ข้อสอบร่วมกันหลายเครื่องด้วย Google Sheet</span>' +
-        '<button class="btn btn-ghost btn-sm" onclick="Teacher.toggleOnlineBox()" id="cloudToggle">เชื่อม Google Sheet</button></div>' +
-      '<div id="qOnlineBox" class="hidden" style="margin-bottom:14px"></div>' +
+      head('คลังข้อสอบ', 'เพิ่ม แก้ไข ลบ และนำเข้าข้อสอบ (ไฟล์ CSV หรือดึงจาก Google Sheet)') +
+      // ---- วิธีง่าย: ดึงข้อสอบจากลิงก์ Google Sheet (ครูแต่ละคนใช้ชีตของตัวเอง ไม่ต้องล็อกอิน) ----
+      '<div class="card"><h2 style="font-size:1.15rem">📊 ดึงข้อสอบจาก Google Sheet</h2>' +
+        '<p class="card-lead">ทำข้อสอบในชีต (คอลัมน์ตามแม่แบบ) → ใน Google ชีตกด <b>ไฟล์ → แชร์ → เผยแพร่ไปยังเว็บ</b> เลือกชนิด <b>CSV</b> แล้วคัดลอกลิงก์มาวางที่นี่ · ครูแต่ละคนใช้ชีตของตัวเองได้เลย</p>' +
+        '<div class="field"><label>ลิงก์ Google Sheet</label><input id="gsUrl" placeholder="วางลิงก์ชีต (เผยแพร่ CSV หรือแชร์ “ทุกคนที่มีลิงก์”)"></div>' +
+        '<div class="btn-row" style="flex-wrap:wrap"><button class="btn btn-primary" onclick="Teacher.importFromSheet()">ดึงข้อสอบเข้าคลัง</button>' +
+          '<button class="btn btn-ghost" onclick="Teacher.toggleOnlineBox()" id="cloudToggle" style="margin-left:auto">โหมดขั้นสูง (เชื่อม backend)</button></div>' +
+        '<div id="gsSaved" class="gs-saved"></div>' +
+        '<div id="qOnlineBox" class="hidden" style="margin-top:14px"></div>' +
+      '</div>' +
       // นำเข้า
       '<div class="card"><h2 style="font-size:1.15rem">นำเข้าจากไฟล์ CSV</h2>' +
         '<p class="card-lead">ดาวน์โหลดแม่แบบ กรอกใน Excel/Google ชีต แล้ว <b>บันทึกเป็น .csv</b> ก่อนนำเข้า (เปิด/บันทึก .csv ได้ทั้ง Excel และ Numbers)<br>คอลัมน์ <b>Category</b> = ประเภทข้อสอบ: <code>พัฒนาคะแนน</code> / <code>ข้อสอบจำลอง</code> / <code>ทั้งสองแบบ</code> (เว้นว่าง = ทั้งสองแบบ) เพื่อแยกคลังเวลาสร้างชุดสอบ</p>' +
@@ -5706,6 +5771,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
         '<div class="table-wrap"><table><thead><tr><th>วิชา</th><th>ชั้น</th><th>สาระ</th><th>ประเด็น</th><th>ปี/ภาค</th><th>ประเภท</th><th>ยาก</th><th>คำถาม</th><th>เฉลย</th><th>ผู้เพิ่ม</th><th></th></tr></thead>' +
         '<tbody id="qBody"></tbody></table></div></div>';
     loadQuestions();
+    renderSavedSheets();
   }
   function catBadge(c) {
     var k = DB.normCategory(c);
@@ -6615,6 +6681,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     viewAttempt: viewAttempt, exportResults: exportResults,
     saveQuestion: saveQuestion, editQuestion: editQuestion, deleteQuestion: deleteQuestion, resetQuestion: resetQuestion, loadQuestions: loadQuestions,
     downloadTemplate: downloadTemplate, previewExcel: previewExcel, doImport: doImport,
+    importFromSheet: importFromSheet, syncSheet: syncSheet, forgetSheet: forgetSheet,
     saveSession: saveSession, editSession: editSession, deleteSession: deleteSession, toggleSession: toggleSession,
     shareSession: shareSession, copyLink: copyLink, copyAllOpenLinks: copyAllOpenLinks, liveTick: liveTick,
     resetSession: resetSession, syncChips: syncChips, setSesMode: setSesMode, refreshTopics: refreshTopics,
