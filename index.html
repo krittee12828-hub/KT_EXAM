@@ -4808,6 +4808,13 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     setQueue([]); version++;
     return call('reset', { what: what }).then(function (r) { return syncTeacher(true).then(function () { syncPublic(); return r; }); });
   }
+  // นำเข้าจากแท็บแม่แบบในชีต แล้วดึงคลังล่าสุดมาแสดง
+  function importTabs(force) {
+    return flush().then(function () { return call('import', { force: !!force }); }).then(function (r) {
+      return syncTeacher(true).then(function () { syncPublic(); return r.report; });
+    });
+  }
+  function makeTemplate() { return call('template'); }
   function disconnect() { [CFG, STATE, QUEUE, PUB].forEach(function (k) { put(k, null); }); status.error = ''; status.lastSync = 0; emit(); }
   // URL ที่แนบมากับลิงก์/QR — ใช้เมื่อ config.js ยังว่าง และรับเฉพาะ Apps Script
   function useLinkUrl(u) {
@@ -4839,7 +4846,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     onChange: function (f) { listeners.push(f); }, onSaved: function (f) { savedCb = f; },
     start: start, syncPublic: syncPublic, syncTeacher: syncTeacher, sessions: sessions, push: push, flush: flush,
     startExam: startExam, submit: submit, check: check, connect: connect, reload: reload, resetSheet: resetSheet,
-    disconnect: disconnect, useLinkUrl: useLinkUrl
+    disconnect: disconnect, useLinkUrl: useLinkUrl, importTabs: importTabs, makeTemplate: makeTemplate
   };
 })(window);
 
@@ -4864,6 +4871,41 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     if (bar) bar.innerHTML = '<div class="online-status" style="margin:0">' + statusHTML() + '</div>' +
       '<button class="btn btn-primary btn-sm" onclick="CloudUI.open()">' + (Cloud.isTeacher() ? 'ตรวจสอบ / รีเซ็ต' : 'เชื่อม Google Sheet') + '</button>';
     var st = qs('#cuStatus'); if (st) st.innerHTML = statusHTML();
+    var card = qs('#importCard'); if (card && card.dataset.on !== String(Cloud.isTeacher())) paintImport();
+  }
+
+  // ---- การ์ดนำเข้าข้อสอบ (หน้าคลังข้อสอบ) ----
+  var importResult = '';
+  function paintImport() {
+    var card = qs('#importCard'); if (!card) return;
+    var on = Cloud.isTeacher();
+    card.dataset.on = String(on);
+    card.innerHTML = '<h2 style="font-size:1.15rem">📥 นำเข้าข้อสอบจาก Google Sheet</h2>' + (!on
+      ? '<p class="card-lead">เชื่อมฐานข้อมูลก่อน จึงจะนำเข้าจากแท็บในชีตได้</p><button class="btn btn-primary" onclick="CloudUI.open()">เชื่อม Google Sheet</button>'
+      : '<p class="card-lead">พิมพ์หรือวางข้อสอบในแท็บ <code>question-template.csv</code> (หรือแท็บอื่นที่หัวคอลัมน์เหมือนกัน) ระบบจะเพิ่มเข้าแท็บ <b>ข้อสอบ</b> ให้อัตโนมัติ และเขียนผลไว้ในคอลัมน์ <b>สถานะนำเข้า</b></p>' +
+        '<div class="btn-row" style="flex-wrap:wrap">' +
+          '<button class="btn btn-primary" onclick="CloudUI.importNow(false)">ตรวจและนำเข้าตอนนี้</button>' +
+          '<button class="btn btn-ghost" onclick="CloudUI.importAll()">นำเข้าใหม่ทั้งหมด</button>' +
+          '<button class="btn btn-ghost" onclick="CloudUI.template()">สร้างแท็บแม่แบบ</button>' +
+          '<button class="btn btn-ghost" onclick="CloudUI.openSheet()">เปิดชีต</button>' +
+        '</div><div id="importResult" style="margin-top:12px">' + importResult + '</div>');
+  }
+  function showImport(html) { importResult = html; var el = qs('#importResult'); if (el) el.innerHTML = html; }
+  function oldScript(e) {
+    return /ไม่รู้จักคำสั่ง/.test(e.message) ? 'สคริปต์ในชีตยังเป็นรุ่นเก่า: วาง SheetDB.gs ใหม่ แล้ว Deploy เป็นเวอร์ชันใหม่' : e.message;
+  }
+  function reportHTML(r) {
+    if (!r.tabs.length) return '⚠️ ไม่พบแท็บที่มีหัวคอลัมน์ Question, Choice1, Answer';
+    return '<div>✅ เพิ่มใหม่ ' + r.added + ' ข้อ · อัปเดต ' + r.updated + ' ข้อ</div>' + r.tabs.map(function (t) {
+      return '<div style="margin-top:8px"><b>' + esc(t.name) + '</b>: ' + t.total + ' แถว · เข้าคลังแล้ว ' + t.ok +
+        (t.duplicate ? ' · ซ้ำ ' + t.duplicate : '') + (t.invalid ? ' · ต้องแก้ ' + t.invalid : '') +
+        t.errors.map(function (x) { return '<div>❌ แถว ' + x.row + ': ' + esc(x.message) + '</div>'; }).join('') + '</div>';
+    }).join('');
+  }
+  function importNow(force) {
+    showImport('⏳ กำลังนำเข้า…');
+    Cloud.importTabs(force).then(function (r) { showImport(reportHTML(r)); refresh(); })
+      .catch(function (e) { showImport('❌ ' + esc(oldScript(e))); });
   }
 
   function open() {
@@ -4915,12 +4957,27 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
   function needTeacher() { if (Cloud.isTeacher()) return true; one('bad', 'ต้องกด "เชื่อมต่อ" ก่อน'); return false; }
 
   global.CloudUI = {
-    paint: paint, open: open,
+    paint: paint, open: open, paintImport: paintImport, importNow: importNow,
+    importAll: function () {
+      UI.confirmBox('ตรวจทุกแถวใหม่ ข้อที่เคยลบออกจากคลังแต่ยังอยู่ในแท็บแม่แบบจะกลับมา และค่าในแท็บแม่แบบจะทับการแก้ไขในแอป ดำเนินการต่อหรือไม่?', { confirmText: 'นำเข้าใหม่ทั้งหมด' })
+        .then(function (yes) { if (yes) importNow(true); });
+    },
+    template: function () {
+      showImport('⏳ กำลังสร้าง…');
+      Cloud.makeTemplate().then(function (r) { showImport('✅ แท็บ <b>' + esc(r.tab) + '</b> พร้อมใช้งานในชีตแล้ว'); })
+        .catch(function (e) { showImport('❌ ' + esc(oldScript(e))); });
+    },
+    goImport: function () {
+      UI.closeModal();
+      if (!Auth.staff()) return;
+      Teacher.showPanel('questions');
+    },
     connect: function () {
       if (!val('cuUrl') || !val('cuKey')) return one('bad', 'กรอก URL และรหัสครูก่อน');
       run(Cloud.connect(val('cuUrl'), val('cuKey')), function () {
         var d = DB.exportAll();
         one('ok', 'เชื่อมต่อสำเร็จ · ข้อสอบ ' + d.questions.length + ' ข้อ · ชุดสอบ ' + d.sessions.length + ' ชุด ตรงกับชีตแล้ว');
+        qs('#cuResult').innerHTML += '<button class="btn btn-primary btn-sm" style="margin-top:8px" onclick="CloudUI.goImport()">📥 นำเข้าข้อสอบ</button>';
       });
     },
     check: function () { one('warn', 'กำลังตรวจสอบ…'); Cloud.check(val('cuUrl'), val('cuKey')).then(show); },
@@ -4932,7 +4989,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
       run(Cloud.resetSheet(qs('#cuWhat').value), function (r) { qs('#cuConfirm').value = ''; one('ok', 'ล้างแล้ว · สำรองไว้ที่แท็บ ' + r.backups.join(', ')); });
     },
     disconnect: function () { Cloud.disconnect(); qs('#cuKey').value = ''; one('ok', 'ยกเลิกการเชื่อมต่อแล้ว (ข้อมูลในเครื่องยังอยู่)'); refresh(); },
-    openSheet: function () { var u = Cloud.sheetUrl(); if (u) window.open(u, '_blank', 'noopener'); else one('bad', 'ต้องเชื่อมต่อก่อน'); },
+    openSheet: function () { var u = Cloud.sheetUrl(); if (u) window.open(u, '_blank', 'noopener'); else UI.toast('ต้องเชื่อมต่อก่อน', 'err'); },
     configFile: function () {
       var u = val('cuUrl'); if (!u) return one('bad', 'กรอก URL ก่อน');
       UI.download('config.js', '/* ตั้งค่าฐานข้อมูล — อัปโหลดไฟล์นี้ทับไฟล์เดิมบน GitHub */\nwindow.EXAM_CONFIG = {\n  apiUrl: ' + JSON.stringify(u) + ',\n  refreshSeconds: 20\n};\n', 'application/javascript');
@@ -5789,6 +5846,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     var grades = (cfg.grades || []).slice();
     qs('#panel-questions').innerHTML =
       head('คลังข้อสอบ', 'เพิ่ม แก้ไข ลบ และนำเข้าข้อสอบ — เมื่อเชื่อม Google Sheet การแก้ไขจะขึ้นชีตอัตโนมัติ (แท็บ “ข้อสอบ”)') +
+      '<div class="card" id="importCard"></div>' +
       // นำเข้า
       '<div class="card"><h2 style="font-size:1.15rem">นำเข้าจากไฟล์ CSV</h2>' +
         '<p class="card-lead">ดาวน์โหลดแม่แบบ กรอกใน Excel/Google ชีต แล้ว <b>บันทึกเป็น .csv</b> ก่อนนำเข้า (เปิด/บันทึก .csv ได้ทั้ง Excel และ Numbers)<br>คอลัมน์ <b>Category</b> = ประเภทข้อสอบ: <code>พัฒนาคะแนน</code> / <code>ข้อสอบจำลอง</code> / <code>ทั้งสองแบบ</code> (เว้นว่าง = ทั้งสองแบบ) เพื่อแยกคลังเวลาสร้างชุดสอบ</p>' +
@@ -5829,6 +5887,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
         '<div class="table-wrap"><table><thead><tr><th>วิชา</th><th>ชั้น</th><th>สาระ</th><th>ประเด็น</th><th>ปี/ภาค</th><th>ประเภท</th><th>ยาก</th><th>คำถาม</th><th>เฉลย</th><th>ผู้เพิ่ม</th><th></th></tr></thead>' +
         '<tbody id="qBody"></tbody></table></div></div>';
     loadQuestions();
+    CloudUI.paintImport();
   }
   function catBadge(c) {
     var k = DB.normCategory(c);
