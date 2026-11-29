@@ -764,6 +764,22 @@ code { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; background
 body { -webkit-user-select: none; -moz-user-select: none; user-select: none; }
 input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; -moz-user-select: text; user-select: text; }
 
+/* ---- โหมดออนไลน์ / ฐานข้อมูล Google Sheet ---- */
+.cloud-bar {
+  display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  background: var(--brand-tint); border: 1px solid var(--line);
+  border-radius: var(--r-md); padding: 10px 14px; margin-bottom: 14px; font-size: .9rem;
+}
+.online-status { display: flex; align-items: center; gap: 8px; font-size: .9rem; margin-bottom: 12px; color: var(--muted); }
+.online-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--muted); }
+.online-dot.ok { background: var(--ok); } .online-dot.warn { background: var(--warn); } .online-dot.off { background: #9aa5b1; }
+
+/* ---- หน้าเข้าใช้งาน (ผู้ดูแลเด่นบน / ครูล่าง) ---- */
+.gate-admin { text-align: center; border: 1px solid var(--brand); box-shadow: 0 6px 24px rgba(0,0,0,.06); }
+.gate-admin .gate-ic { font-size: 2rem; }
+.gate-admin .field { text-align: left; }
+.gate-teacher { opacity: .97; }
+
 </style>
   </head>
 <body>
@@ -3398,6 +3414,9 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     // แจ้งส่วนอื่นในแท็บเดียวกันว่าข้อมูลเปลี่ยน (ข้ามแท็บใช้ event 'storage' อัตโนมัติ)
     try { window.dispatchEvent(new CustomEvent('examdata:changed')); } catch (e) {}
   }
+  // ส่งการเปลี่ยนแปลงขึ้นออนไลน์ (no-op ถ้าไม่ได้เชื่อม) — ไม่บล็อก UI
+  function pushOnline(kind, rec) { try { if (window.Online && Online.isActive()) Online.pushRecord(kind, rec); } catch (e) {} }
+  function pushDeleteOnline(kind, id) { try { if (window.Online && Online.isActive()) Online.pushDelete(kind, id); } catch (e) {} }
 
   // สร้างบัญชีผู้ดูแลเริ่มต้นจากรหัสในตั้งค่า
   function seedAdmin(data) {
@@ -3640,18 +3659,18 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     addQuestion: function (q) {
       var d = load();
       q.id = q.id || uid('Q');
-      d.questions.push(q); save(d); return q.id;
+      d.questions.push(q); save(d); pushOnline('question', q); return q.id;
     },
     updateQuestion: function (q) {
       var d = load(), i = d.questions.findIndex(function (x) { return x.id === q.id; });
       if (i === -1) return false;
       q.ownerId = q.ownerId || d.questions[i].ownerId;
       q.ownerName = q.ownerName || d.questions[i].ownerName;
-      d.questions[i] = q; save(d); return true;
+      d.questions[i] = q; save(d); pushOnline('question', q); return true;
     },
     deleteQuestion: function (id) {
       var d = load(); d.questions = d.questions.filter(function (x) { return x.id !== id; });
-      save(d); return true;
+      save(d); pushDeleteOnline('question', id); return true;
     },
     importQuestions: function (rows, owner) {
       var d = load(), added = 0, errors = [];
@@ -3758,7 +3777,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
         rec.ownerName = rec.ownerName || d.sessions[i].ownerName;
         d.sessions[i] = rec;
       } else d.sessions.push(rec);
-      save(d);
+      save(d); pushOnline('session', rec);
       return { ok: true, message: i > -1 ? 'แก้ไขชุดสอบเรียบร้อย' : 'สร้างชุดสอบเรียบร้อย', joinCode: code };
     },
     // ค้นหารอบสอบด้วยรหัสเข้าห้อง (ไม่สนตัวพิมพ์)
@@ -3775,7 +3794,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     },
     deleteSession: function (id) {
       var d = load(); d.sessions = d.sessions.filter(function (x) { return x.id !== id; });
-      save(d); return true;
+      save(d); pushDeleteOnline('session', id); return true;
     },
 
     // ===== สร้างชุดข้อสอบ =====
@@ -4049,6 +4068,17 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
 
     // ===== สำรอง / กู้คืน / ล้าง =====
     exportAll: function () { return load(); },
+    // รวมข้อมูลจากชีต (ออนไลน์) ลงใน cache — ใช้ตอน pull; ไม่ลบข้อมูลที่ชีตไม่ส่งมา (เช่น ครูเห็นเฉพาะบางส่วน)
+    importSnapshot: function (data) {
+      if (!data || typeof data !== 'object') return;
+      var d = load();
+      ['questions', 'sessions', 'users', 'studentUsers', 'logs', 'students'].forEach(function (k) {
+        if (Array.isArray(data[k])) d[k] = data[k];
+      });
+      if (data.settings && typeof data.settings === 'object') for (var s in data.settings) d.settings[s] = data.settings[s];
+      if (!d.users.length) seedAdmin(d);
+      save(d);
+    },
     importAll: function (obj) {
       if (!obj || typeof obj !== 'object') throw new Error('ไฟล์ข้อมูลไม่ถูกต้อง');
       var d = JSON.parse(JSON.stringify(DEFAULTS));
@@ -4511,6 +4541,287 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
   Auth.init();
   global.Auth = Auth;
 })(window);
+
+;
+/* ===== api.js ===== */
+/* EX-Elevate — API client (เชื่อมต่อ Apps Script Backend)
+ * โหมดออนไลน์: ถ้าตั้งค่า Web App URL แล้ว จะคุยกับ backend; ไม่งั้นทำงานออฟไลน์ (localStorage) เหมือนเดิม
+ * หมายเหตุ CORS: Apps Script Web App ไม่รองรับ preflight → ส่งเป็น text/plain (backend อ่าน postData.contents)
+ */
+(function (global) {
+  'use strict';
+  var CFG_KEY = 'exam_online_cfg_v1';
+  var _fetch = (typeof fetch !== 'undefined') ? fetch.bind(global) : null;
+
+  function loadCfg() {
+    try { return JSON.parse(localStorage.getItem(CFG_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function saveCfg(c) {
+    try { localStorage.setItem(CFG_KEY, JSON.stringify(c || {})); } catch (e) {}
+  }
+
+  var cfg = loadCfg();          // { url, clientId, appToken, spreadsheetId, enabled }
+  var idTokenGetter = null;     // ฟังก์ชันคืน Google id_token (ตั้งโดย google.js)
+
+  function isConfigured() { return !!(cfg.url && cfg.enabled); }
+  function isConnected() { return !!(cfg.url && cfg.enabled && cfg.spreadsheetId); }
+
+  // เรียก backend (POST JSON as text/plain เพื่อเลี่ยง CORS preflight)
+  function call(action, payload, opts) {
+    opts = opts || {};
+    if (!cfg.url) return Promise.reject(new Error('ยังไม่ได้ตั้งค่า Web App URL'));
+    if (!_fetch) return Promise.reject(new Error('fetch ไม่พร้อมใช้งาน'));
+    var body = Object.assign({ action: action }, payload || {});
+    if (opts.staff) body.idToken = idTokenGetter ? idTokenGetter() : '';
+    else body.appToken = cfg.appToken || '';
+    return _fetch(cfg.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(body)
+    }).then(function (res) { return res.text(); })
+      .then(function (txt) {
+        var j; try { j = JSON.parse(txt); } catch (e) { throw new Error('การตอบกลับไม่ถูกต้อง: ' + txt.slice(0, 120)); }
+        if (j && j.ok === false && j.error) { var err = new Error(j.error); err.denied = j.denied; err.payload = j; throw err; }
+        return j;
+      });
+  }
+
+  var API = {
+    // ---- config ----
+    getConfig: function () { return Object.assign({}, cfg); },
+    setConfig: function (patch) { cfg = Object.assign(loadCfg(), cfg, patch || {}); saveCfg(cfg); return Object.assign({}, cfg); },
+    clearConfig: function () { cfg = {}; saveCfg(cfg); },
+    isConfigured: isConfigured,
+    isConnected: isConnected,
+    setIdTokenGetter: function (fn) { idTokenGetter = fn; },
+    _setFetch: function (fn) { _fetch = fn; },   // สำหรับทดสอบ
+
+    // ---- generic ----
+    call: call,
+    ping: function () { return call('ping', {}); },
+
+    // ---- staff (ต้องมี Google id_token) ----
+    me: function () { return call('me', {}, { staff: true }); },
+    initDatabase: function (title) { return call('initDatabase', { title: title }, { staff: true }); },
+    connectDatabase: function (spreadsheetId) { return call('connectDatabase', { spreadsheetId: spreadsheetId }, { staff: true }); },
+    getSnapshot: function () { return call('getSnapshot', {}, { staff: true }); },
+    saveSettings: function (settings) { return call('saveSettings', { settings: settings }, { staff: true }); },
+    upsertQuestion: function (record) { return call('upsertQuestion', { record: record }, { staff: true }); },
+    deleteQuestion: function (id) { return call('deleteQuestion', { id: id }, { staff: true }); },
+    importQuestions: function (rows) { return call('importQuestions', { rows: rows }, { staff: true }); },
+    upsertSession: function (record) { return call('upsertSession', { record: record }, { staff: true }); },
+    deleteSession: function (id) { return call('deleteSession', { id: id }, { staff: true }); },
+    listUsers: function () { return call('listUsers', {}, { staff: true }); },
+    approveTeacher: function (id) { return call('approveTeacher', { id: id }, { staff: true }); },
+    setUserActive: function (id, active) { return call('setUserActive', { id: id, active: active }, { staff: true }); },
+    setRole: function (id, role) { return call('setRole', { id: id, role: role }, { staff: true }); },
+    getAnalytics: function (filter) { return call('getAnalytics', { filter: filter }, { staff: true }); },
+    backup: function () { return call('backup', {}, { staff: true }); },
+    restore: function (backup) { return call('restore', { backup: backup }, { staff: true }); },
+
+    // ---- public / student (ใช้ appToken) ----
+    publicConfig: function () { return call('publicConfig', {}); },
+    studentRegister: function (info) { return call('studentRegister', info); },
+    studentLogin: function (email) { return call('studentLogin', { email: email }); },
+    getOpenExam: function (joinCode, studentUserId) { return call('getOpenExam', { joinCode: joinCode, studentUserId: studentUserId }); },
+    submitExam: function (payload) { return call('submitExam', payload); },
+    myResults: function (studentUserId) { return call('myResults', { studentUserId: studentUserId }); }
+  };
+
+  global.API = API;
+})(typeof window !== 'undefined' ? window : this);
+
+;
+/* ===== google.js ===== */
+/* EX-Elevate — Google Sign-In (Google Identity Services)
+ * ใช้สำหรับครู/ผู้ดูแลล็อกอินด้วยบัญชี Google → ได้ id_token ส่งให้ backend ตรวจ
+ * ต้องโหลดบนเว็บ (https) + ตั้ง OAuth Client ID; ใช้กับ file:// ไม่ได้
+ */
+(function (global) {
+  'use strict';
+  var GIS_SRC = 'https://accounts.google.com/gsi/client';
+  var loaded = false, loading = null;
+  var clientId = '';
+  var lastToken = '';     // id_token (JWT)
+  var profile = null;     // { email, name, picture }
+  var onSignInCb = null;
+
+  function loadScript() {
+    if (loaded) return Promise.resolve();
+    if (loading) return loading;
+    loading = new Promise(function (resolve, reject) {
+      if (typeof document === 'undefined') return reject(new Error('no document'));
+      var s = document.createElement('script');
+      s.src = GIS_SRC; s.async = true; s.defer = true;
+      s.onload = function () { loaded = true; resolve(); };
+      s.onerror = function () { reject(new Error('โหลด Google Sign-In ไม่ได้ (ต้องมีอินเทอร์เน็ต)')); };
+      document.head.appendChild(s);
+    });
+    return loading;
+  }
+
+  // ถอด JWT payload แบบง่าย (ไม่ตรวจลายเซ็น — ตรวจจริงที่ backend)
+  function decodeJwt(token) {
+    try {
+      var p = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      return JSON.parse(decodeURIComponent(escape(atob(p))));
+    } catch (e) { return {}; }
+  }
+
+  function handleCredential(resp) {
+    lastToken = resp.credential || '';
+    var p = decodeJwt(lastToken);
+    profile = { email: (p.email || '').toLowerCase(), name: p.name || p.email || '', picture: p.picture || '' };
+    if (onSignInCb) onSignInCb({ idToken: lastToken, profile: profile });
+  }
+
+  var Google = {
+    isReady: function () { return loaded && !!clientId; },
+    idToken: function () { return lastToken; },
+    profile: function () { return profile; },
+
+    // เตรียมระบบ (เรียกครั้งเดียว ตอนตั้งค่า Client ID)
+    init: function (cid) {
+      clientId = cid || clientId;
+      return loadScript().then(function () {
+        if (!global.google || !google.accounts) throw new Error('Google Identity ยังไม่พร้อม');
+        google.accounts.id.initialize({ client_id: clientId, callback: handleCredential, auto_select: false });
+        return true;
+      });
+    },
+
+    // วาดปุ่ม "ลงชื่อเข้าใช้ด้วย Google" ลงใน element id ที่กำหนด
+    renderButton: function (elId, cb) {
+      onSignInCb = cb || onSignInCb;
+      return Google.init(clientId).then(function () {
+        var el = document.getElementById(elId);
+        if (el) google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', width: 260, text: 'signin_with', shape: 'pill' });
+      });
+    },
+
+    // เรียกกล่อง One Tap / prompt
+    prompt: function (cb) { onSignInCb = cb || onSignInCb; return Google.init(clientId).then(function () { google.accounts.id.prompt(); }); },
+
+    signOut: function () { lastToken = ''; profile = null; try { if (global.google && google.accounts) google.accounts.id.disableAutoSelect(); } catch (e) {} }
+  };
+
+  global.Google = Google;
+})(typeof window !== 'undefined' ? window : this);
+
+;
+/* ===== online.js ===== */
+/* EX-Elevate — Online orchestrator (โหมดออนไลน์ Google Sheet)
+ * รวม Google Sign-In (google.js) + API (api.js) + ซิงก์เข้ากับ DB cache (db.js)
+ * ออกแบบให้ "ปิดอยู่โดยปริยาย" → ถ้าไม่เชื่อม ระบบทำงานออฟไลน์เหมือนเดิมทุกประการ
+ */
+(function (global) {
+  'use strict';
+  var state = { role: '', email: '', name: '', connecting: false };
+  var queue = [];        // คิวงานเขียนที่ยังส่งไม่สำเร็จ (retry)
+  var listeners = [];
+
+  function cfg() { return (global.API ? API.getConfig() : {}); }
+  function isConfigured() { return !!(global.API && API.isConfigured()); }
+  function isConnected() { return !!(global.API && API.isConnected()); }
+  function isActive() { return isConnected() && !!(global.Google && Google.idToken()); }
+  function onChange(fn) { listeners.push(fn); }
+  function emit() { listeners.forEach(function (f) { try { f(status()); } catch (e) {} }); }
+
+  function status() {
+    return { configured: isConfigured(), connected: isConnected(), active: isActive(),
+      role: state.role, email: state.email, name: state.name, queued: queue.length,
+      spreadsheetId: cfg().spreadsheetId || '', url: cfg().url || '' };
+  }
+
+  // ---- ตั้งค่าการเชื่อมต่อ ----
+  function configure(opts) {
+    API.setConfig({ url: (opts.url || '').trim(), clientId: (opts.clientId || '').trim(),
+      appToken: (opts.appToken || '').trim(), enabled: !!opts.enabled });
+    if (opts.clientId && global.Google) Google.init(opts.clientId).catch(function () {});
+    emit();
+  }
+
+  // ---- ล็อกอิน Google (ครู/ผู้ดูแล) ----
+  function signIn() {
+    if (!global.Google) return Promise.reject(new Error('ยังไม่ได้โหลด Google Sign-In'));
+    return new Promise(function (resolve, reject) {
+      Google.renderButton('googleSignInBtn', function (res) {
+        API.setIdTokenGetter(function () { return Google.idToken(); });
+        API.me().then(function (r) {
+          if (!r.ok) return reject(new Error(r.error || 'เข้าสู่ระบบไม่สำเร็จ'));
+          state.role = r.user.role; state.email = r.user.email; state.name = r.user.name;
+          emit(); resolve(r.user);
+        }).catch(reject);
+      }).catch(reject);
+    });
+  }
+  function signOut() { if (global.Google) Google.signOut(); state.role = ''; state.email = ''; emit(); }
+
+  // ---- สร้าง/เชื่อม Google Sheet ----
+  function createDatabase(title) {
+    return API.initDatabase(title || 'EX-Elevate Database').then(function (r) {
+      if (r.ok) { API.setConfig({ spreadsheetId: r.spreadsheetId, enabled: true }); emit(); }
+      return r;
+    });
+  }
+  function connectExisting(spreadsheetId) {
+    return API.connectDatabase(spreadsheetId).then(function (r) {
+      if (r.ok) { API.setConfig({ spreadsheetId: r.spreadsheetId, enabled: true }); emit(); }
+      return r;
+    });
+  }
+
+  // ---- PULL: ดึงข้อมูลจากชีต → ลง DB cache ----
+  function pull() {
+    if (!isActive()) return Promise.resolve({ ok: false, offline: true });
+    return API.getSnapshot().then(function (r) {
+      if (r.ok && global.DB && DB.importSnapshot) { DB.importSnapshot(r.data); }
+      emit(); return r;
+    });
+  }
+
+  // ---- PUSH: ส่งการเปลี่ยนแปลงขึ้นชีต (fire-and-forget + retry) ----
+  function pushRecord(kind, record) {
+    if (!isActive()) return;
+    var fn = kind === 'question' ? API.upsertQuestion : kind === 'session' ? API.upsertSession : null;
+    if (!fn) return;
+    fn(record).catch(function () { queue.push({ t: 'upsert', kind: kind, record: record }); emit(); });
+  }
+  function pushDelete(kind, id) {
+    if (!isActive()) return;
+    var fn = kind === 'question' ? API.deleteQuestion : kind === 'session' ? API.deleteSession : null;
+    if (!fn) return;
+    fn(id).catch(function () { queue.push({ t: 'delete', kind: kind, id: id }); emit(); });
+  }
+  function flushQueue() {
+    if (!isActive() || !queue.length) return Promise.resolve();
+    var items = queue.slice(); queue = [];
+    return Promise.all(items.map(function (it) {
+      if (it.t === 'upsert') return pushRecord(it.kind, it.record);
+      if (it.t === 'delete') return pushDelete(it.kind, it.id);
+    })).then(emit);
+  }
+
+  // ---- PUSH ALL: อัปโหลดข้อมูลในเครื่องขึ้นชีต (migration ครั้งแรก) ----
+  function pushAll() {
+    if (!isActive()) return Promise.reject(new Error('ยังไม่ได้เชื่อมต่อ'));
+    var d = DB.exportAll();
+    var jobs = [];
+    (d.questions || []).forEach(function (q) { jobs.push(API.upsertQuestion(q)); });
+    (d.sessions || []).forEach(function (s) { jobs.push(API.upsertSession(s)); });
+    jobs.push(API.saveSettings(d.settings || {}));
+    return Promise.all(jobs.map(function (p) { return p.catch(function (e) { return { ok: false, error: String(e) }; }); }))
+      .then(function (res) { return { ok: true, pushed: res.filter(function (r) { return r.ok; }).length, total: res.length }; });
+  }
+
+  var Online = {
+    status: status, onChange: onChange, isActive: isActive, isConnected: isConnected, isConfigured: isConfigured,
+    configure: configure, signIn: signIn, signOut: signOut,
+    createDatabase: createDatabase, connectExisting: connectExisting,
+    pull: pull, pushRecord: pushRecord, pushDelete: pushDelete, pushAll: pushAll, flushQueue: flushQueue
+  };
+  global.Online = Online;
+})(typeof window !== 'undefined' ? window : this);
 
 ;
 /* ===== student.js ===== */
@@ -5029,23 +5340,27 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
   }
   // หน้าเข้าสู่ระบบครู / ผู้ดูแลระบบ / สมัครบัญชีครู
   function renderGate(tab) {
-    tab = (tab === 'register' || tab === 'admin') ? tab : 'login';
+    // ครูอยู่ "ด้านล่าง", ผู้ดูแลระบบ (จัดการระบบ/ตั้งค่าสำคัญ) เด่น "ด้านบน"
+    var teacherTab = (tab === 'register') ? 'register' : 'login';
     var hasStaff = DB.listUsers().length > 0;
-    var body = tab === 'register' ? registerForm(hasStaff) : tab === 'admin' ? adminForm() : loginForm();
     qs('#teacherGate').innerHTML =
-      '<div class="card" style="max-width:440px;margin:0 auto">' +
-        '<div class="section-label">ครู / ผู้ดูแลระบบ</div>' +
+      // ---- การ์ดบน: ผู้ดูแลระบบ (เด่น) ----
+      '<div class="card gate-admin" style="max-width:460px;margin:0 auto">' +
+        '<div class="gate-ic">🛠️</div>' +
+        '<h2 style="font-size:1.2rem;margin:4px 0 2px">ผู้จัดการระบบ</h2>' +
+        '<p class="hint" style="margin:0 0 14px">จัดการระบบและตั้งค่าสำคัญ: การแสดงผล สีสัน ชื่อระบบ ฐานข้อมูลออนไลน์ และอื่น ๆ</p>' +
+        adminForm() +
+      '</div>' +
+      // ---- การ์ดล่าง: สำหรับครูผู้สอน ----
+      '<div class="card gate-teacher" style="max-width:460px;margin:16px auto 0">' +
+        '<div class="section-label">สำหรับครูผู้สอน</div>' +
         '<div class="auth-tabs">' +
-          '<button class="' + (tab === 'login' ? 'on' : '') + '" onclick="Teacher.gate(\'login\')">ครูผู้สอน</button>' +
-          '<button class="' + (tab === 'admin' ? 'on' : '') + '" onclick="Teacher.gate(\'admin\')">ผู้ดูแลระบบ</button>' +
-          '<button class="' + (tab === 'register' ? 'on' : '') + '" onclick="Teacher.gate(\'register\')">สมัครครู</button>' +
+          '<button class="' + (teacherTab === 'login' ? 'on' : '') + '" onclick="Teacher.gate(\'login\')">เข้าสู่ระบบ</button>' +
+          '<button class="' + (teacherTab === 'register' ? 'on' : '') + '" onclick="Teacher.gate(\'register\')">ลงทะเบียนครู</button>' +
         '</div>' +
-        body +
+        (teacherTab === 'register' ? registerForm(hasStaff) : loginForm()) +
       '</div>';
-    setTimeout(function () {
-      var id = tab === 'register' ? '#rgName' : tab === 'admin' ? '#agPass' : '#lgUser';
-      var f = qs(id); if (f) f.focus();
-    }, 60);
+    setTimeout(function () { var f = qs(tab === 'register' ? '#rgName' : tab === 'login' ? '#lgUser' : '#agPass'); if (f) f.focus(); }, 60);
   }
   function loginForm() {
     return '<div class="field"><label>ชื่อผู้ใช้</label><input id="lgUser" placeholder="ชื่อผู้ใช้" autocomplete="username"></div>' +
@@ -5253,6 +5568,8 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     var grades = (cfg.grades || []).slice();
     qs('#panel-questions').innerHTML =
       head('คลังข้อสอบ', 'เพิ่ม แก้ไข ลบ และนำเข้าข้อสอบจากไฟล์ CSV') +
+      '<div class="cloud-bar"><span>☁️ ใช้ข้อสอบร่วมกันหลายเครื่องด้วย Google Sheet</span>' +
+        '<button class="btn btn-ghost btn-sm" onclick="Teacher.showPanel(\'settings\')">สร้าง/เชื่อม Google Sheet</button></div>' +
       // นำเข้า
       '<div class="card"><h2 style="font-size:1.15rem">นำเข้าจากไฟล์ CSV</h2>' +
         '<p class="card-lead">ดาวน์โหลดแม่แบบ กรอกใน Excel/Google ชีต แล้ว <b>บันทึกเป็น .csv</b> ก่อนนำเข้า (เปิด/บันทึก .csv ได้ทั้ง Excel และ Numbers)<br>คอลัมน์ <b>Category</b> = ประเภทข้อสอบ: <code>พัฒนาคะแนน</code> / <code>ข้อสอบจำลอง</code> / <code>ทั้งสองแบบ</code> (เว้นว่าง = ทั้งสองแบบ) เพื่อแยกคลังเวลาสร้างชุดสอบ</p>' +
@@ -5697,9 +6014,11 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
           '<div class="field" style="display:flex;align-items:flex-end"><button class="btn btn-ghost btn-block" onclick="Teacher.resetBrandColor()">คืนค่าสีเริ่มต้น</button></div>' +
         '</div>' +
         '<button class="btn btn-primary" style="margin-top:12px" onclick="Teacher.saveCustomize()">บันทึกการปรับแต่ง</button>' +
-      '</div>';
+      '</div>' +
+      onlineCard();
     set('cfgSem', String(c.semester));
     renderAreaMap();
+    renderOnlineStatus();
   }
   // จับคู่ วิชา → กลุ่มสาระ
   function renderAreaMap() {
@@ -5739,6 +6058,88 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     });
     UI.toast('บันทึกการตั้งค่าแล้ว');
   }
+  // ---- ฐานข้อมูลออนไลน์ (Google Sheet) ----
+  function onlineCard() {
+    var c = (window.API ? API.getConfig() : {});
+    return '<div class="card" id="onlineCard"><h2 style="font-size:1.15rem">☁️ ฐานข้อมูลออนไลน์ (Google Sheet)</h2>' +
+      '<p class="card-lead">เชื่อมระบบกับ Google Sheet เพื่อใช้ข้อมูลร่วมกันหลายเครื่อง (ต้อง deploy backend ก่อน — ดู <code>backend/DEPLOYMENT.md</code>)</p>' +
+      '<div id="onlineStatus" class="online-status"></div>' +
+      '<div class="field"><label>Web App URL <span class="hint">(จาก Apps Script)</span></label><input id="onUrl" value="' + esc(c.url || '') + '" placeholder="https://script.google.com/macros/s/.../exec"></div>' +
+      '<div class="grid-2">' +
+        '<div class="field"><label>OAuth Client ID</label><input id="onClient" value="' + esc(c.clientId || '') + '" placeholder="xxx.apps.googleusercontent.com"></div>' +
+        '<div class="field"><label>App Token <span class="hint">(สำหรับนักเรียน)</span></label><input id="onToken" value="' + esc(c.appToken || '') + '" placeholder="รหัสลับที่ตั้งใน backend"></div>' +
+      '</div>' +
+      '<label class="switch-line"><input type="checkbox" id="onEnabled"' + (c.enabled ? ' checked' : '') + '> เปิดใช้งานโหมดออนไลน์</label>' +
+      '<div class="btn-row" style="margin-top:10px;flex-wrap:wrap">' +
+        '<button class="btn btn-ghost btn-sm" onclick="Teacher.onlineSaveConfig()">บันทึกการตั้งค่า</button>' +
+        '<button class="btn btn-ghost btn-sm" onclick="Teacher.onlineTest()">ทดสอบการเชื่อมต่อ</button>' +
+        '<span id="googleSignInBtn"></span>' +
+        '<button class="btn btn-ghost btn-sm" onclick="Teacher.onlineSignIn()">ลงชื่อเข้าใช้ Google</button>' +
+      '</div>' +
+      '<div class="btn-row" style="margin-top:8px;flex-wrap:wrap">' +
+        '<button class="btn btn-primary btn-sm" onclick="Teacher.onlineCreateSheet()">สร้าง Google Sheet ฐานข้อมูล</button>' +
+        '<button class="btn btn-ghost btn-sm" onclick="Teacher.onlineConnect()">เชื่อมชีตที่มีอยู่</button>' +
+        '<button class="btn btn-ghost btn-sm" onclick="Teacher.onlinePull()">ดึงข้อมูลจากชีต</button>' +
+        '<button class="btn btn-ghost btn-sm" onclick="Teacher.onlinePushAll()">อัปโหลดข้อมูลในเครื่องขึ้นชีต</button>' +
+      '</div></div>';
+  }
+  function renderOnlineStatus() {
+    var el = qs('#onlineStatus'); if (!el || !window.Online) return;
+    var s = Online.status();
+    var dot = s.active ? 'ok' : s.configured ? 'warn' : 'off';
+    var txt = !s.configured ? 'ยังไม่ได้ตั้งค่า (ทำงานออฟไลน์)' :
+      !s.active ? 'ตั้งค่าแล้ว — ยังไม่ได้ลงชื่อเข้าใช้ Google' :
+      'เชื่อมต่อแล้ว · ' + esc(s.email) + ' (' + esc(s.role || '-') + ')' + (s.spreadsheetId ? ' · ชีต: ' + esc(s.spreadsheetId.slice(0, 10)) + '…' : '');
+    el.innerHTML = '<span class="online-dot ' + dot + '"></span>' + txt + (s.queued ? ' · ค้างส่ง ' + s.queued : '');
+  }
+  function onlineSaveConfig() {
+    if (!window.Online) return;
+    Online.configure({ url: val('onUrl'), clientId: val('onClient'), appToken: val('onToken'), enabled: qs('#onEnabled').checked });
+    UI.toast('บันทึกการตั้งค่าออนไลน์แล้ว'); renderOnlineStatus();
+  }
+  function onlineTest() {
+    if (!window.API) return;
+    onlineSaveConfig();
+    UI.toast('กำลังทดสอบ...');
+    API.ping().then(function (r) { UI.toast(r.ok ? 'เชื่อมต่อ backend สำเร็จ' + (r.hasDb ? ' (มีฐานข้อมูลแล้ว)' : ' (ยังไม่มีฐานข้อมูล)') : 'ตอบกลับผิดพลาด', r.ok ? 'ok' : 'err'); })
+      .catch(function (e) { UI.toast('เชื่อมต่อไม่ได้: ' + e.message, 'err'); });
+  }
+  function onlineSignIn() {
+    if (!window.Online) return; onlineSaveConfig();
+    Online.signIn().then(function (u) { UI.toast('เข้าสู่ระบบ Google: ' + u.name + ' (' + u.role + ')'); renderOnlineStatus(); })
+      .catch(function (e) { UI.toast('ลงชื่อเข้าใช้ไม่สำเร็จ: ' + e.message, 'err'); });
+  }
+  function onlineCreateSheet() {
+    if (!window.Online) return;
+    if (!Online.status().active) { UI.toast('กรุณาลงชื่อเข้าใช้ Google ก่อน', 'err'); return; }
+    UI.toast('กำลังสร้างฐานข้อมูล...');
+    Online.createDatabase('EX-Elevate Database').then(function (r) {
+      if (r.ok) { UI.toast('สร้าง Google Sheet สำเร็จ'); renderOnlineStatus(); }
+      else UI.toast('สร้างไม่สำเร็จ: ' + (r.error || ''), 'err');
+    }).catch(function (e) { UI.toast(e.message, 'err'); });
+  }
+  function onlineConnect() {
+    if (!window.Online) return;
+    var id = prompt('วาง Spreadsheet ID ของชีตที่มีอยู่:');
+    if (!id) return;
+    Online.connectExisting(id.trim()).then(function (r) { UI.toast(r.ok ? 'เชื่อมชีตสำเร็จ' : 'ไม่สำเร็จ: ' + r.error, r.ok ? 'ok' : 'err'); renderOnlineStatus(); })
+      .catch(function (e) { UI.toast(e.message, 'err'); });
+  }
+  function onlinePull() {
+    if (!window.Online) return;
+    UI.toast('กำลังดึงข้อมูล...');
+    Online.pull().then(function (r) { UI.toast(r && r.ok ? 'ดึงข้อมูลจากชีตแล้ว' : 'ยังไม่ได้เชื่อมต่อ', r && r.ok ? 'ok' : 'err'); refreshAll(); })
+      .catch(function (e) { UI.toast(e.message, 'err'); });
+  }
+  function onlinePushAll() {
+    if (!window.Online) return;
+    if (!confirm('อัปโหลดข้อสอบ/ชุดสอบ/ตั้งค่าในเครื่องนี้ขึ้นชีต? (ใช้ตอนย้ายข้อมูลครั้งแรก)')) return;
+    UI.toast('กำลังอัปโหลด...');
+    Online.pushAll().then(function (r) { UI.toast('อัปโหลดแล้ว ' + r.pushed + '/' + r.total + ' รายการ'); })
+      .catch(function (e) { UI.toast(e.message, 'err'); });
+  }
+  function refreshAll() { try { var p = (qsa('.panel.active')[0] || {}).id || ''; if (p) showPanel(p.replace('panel-', '')); } catch (e) {} }
+
   // บันทึกการปรับแต่งหน้าเว็บ (ข้อความ/สี) แล้วนำไปใช้ทันที
   function saveCustomize() {
     DB.saveSettings({
@@ -6097,6 +6498,7 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     shareSession: shareSession, copyLink: copyLink, copyAllOpenLinks: copyAllOpenLinks, liveTick: liveTick,
     resetSession: resetSession, syncChips: syncChips, setSesMode: setSesMode, refreshTopics: refreshTopics,
     saveSettings: saveSettings, saveCustomize: saveCustomize, resetBrandColor: resetBrandColor, renderAreaMap: renderAreaMap, changePassword: changePassword, backup: backup, restore: restore, resetAll: resetAll,
+    onlineSaveConfig: onlineSaveConfig, onlineTest: onlineTest, onlineSignIn: onlineSignIn, onlineCreateSheet: onlineCreateSheet, onlineConnect: onlineConnect, onlinePull: onlinePull, onlinePushAll: onlinePushAll,
     addUser: addUser, approveUser: approveUser, toggleRole: toggleRole, resetUserPw: resetUserPw, removeUser: removeUser,
     addAccount: addAccount, resetPin: resetPin, removeAccount: removeAccount, exportDash: exportDash
   };
@@ -6247,6 +6649,18 @@ try { if (typeof window !== "undefined") window.qrcode = qrcode; } catch(e){}
     window.addEventListener('storage', function (e) { if (!e.key || e.key === 'exam_system_v1') liveRefresh(); });
     window.addEventListener('examdata:changed', liveRefresh);
     setInterval(liveRefresh, 15000);
+
+    // ---- ซิงก์ออนไลน์ (ถ้าเชื่อม Google Sheet) ----
+    function onlineSync() {
+      try {
+        if (window.Online && Online.isActive()) {
+          Online.flushQueue();
+          Online.pull().then(function () { liveRefresh(); }).catch(function () {});
+        }
+      } catch (e) {}
+    }
+    onlineSync();                   // ดึงครั้งแรกตอนเปิด
+    setInterval(onlineSync, 60000); // ดึงซ้ำทุก 1 นาที (เคารพโควตา Apps Script)
   });
 })(window);
 
